@@ -140,7 +140,7 @@ contains
     pure function xtick_gap(a) result(v)
         type(axes_t), intent(in) :: a
         real(dp) :: v
-        v = TICK_LEN + TICK_PAD + text_ascent(a%xtick_size)
+        v = TICK_LEN + a%xtick_pad + text_ascent(a%xtick_size)
     end function xtick_gap
 
     ! Baseline of the x tick labels: hanging from the ticks below the axes,
@@ -150,7 +150,7 @@ contains
         real(dp), intent(in) :: edge
         real(dp) :: v
         if (a%x_top) then
-            v = edge - TICK_LEN - TICK_PAD - text_descent(a%xtick_size)
+            v = edge - TICK_LEN - a%xtick_pad - text_descent(a%xtick_size)
         else
             v = edge + xtick_gap(a)
         end if
@@ -443,7 +443,7 @@ contains
     pure elemental function title_gap(a) result(v)
         type(axes_t), intent(in) :: a
         real(dp) :: v
-        v = xtop_band(a) + TITLE_PAD
+        v = xtop_band(a) + a%title_pad
     end function title_gap
 
     function decor_top(a) result(v)
@@ -468,7 +468,7 @@ contains
         call compute_limits(a, xmin, xmax, ymin, ymax)
         call axis_ticks(a%n_yticks, a%ytick_pos, min(ymin, ymax), max(ymin, ymax), &
                         a%ysc, nbins_for(a%ytick_nbins, 0.0_dp, a%ytick_size, .false.), &
-                        a%y_date, t, nt, du, a%ytick_base)
+                        a%y_date, t, nt, du, a%ytick_base, a%ytick_maxn)
         do i = 1, nt
             call tick_label(a%ytick_labeled, a%ytick_lab, i, t(i), a%ysc, &
                             axis_fmt(t, nt, a, .false., min(ymin, ymax), &
@@ -490,7 +490,7 @@ contains
         call compute_limits(a, xmin, xmax, ymin, ymax)
         call axis_ticks(a%n_xticks, a%xtick_pos, min(xmin, xmax), max(xmin, xmax), &
                         a%xsc, nbins_for(a%xtick_nbins, 0.0_dp, a%xtick_size, .true.), &
-                        a%x_date, t, nt, du, a%xtick_base)
+                        a%x_date, t, nt, du, a%xtick_base, a%xtick_maxn)
         do i = 1, nt
             call tick_label(a%xtick_labeled, a%xtick_lab, i, t(i), a%xsc, &
                             axis_fmt(t, nt, a, .true., min(xmin, xmax), &
@@ -857,6 +857,7 @@ contains
             end if
             if (a%series(i)%kind == SERIES_HLINES .or. &
                 a%series(i)%kind == SERIES_VLINES) then
+                if (a%series(i)%xform /= XFORM_DATA) cycle
                 do j = 1, a%series(i)%n
                     anyx = .true.
                     anyy = .true.
@@ -1407,9 +1408,9 @@ contains
         if (len_trim(s%hatch) > 0) &
             call append_hatch(b, [xa, xb, xb, xa], [ya, ya, yb, yb], 4, &
                               trim(s%hatch), trim(s%hcolor), s%alpha)
-        if (s%bar_labels) call append_bar_label(b, s, j, xa, xb, ya, yb)
         if (allocated(s%eyhi)) call append_bar_err(b, s, j, ymin, ymax, ax_b, &
                                                    ax_h, ysc, 0.5_dp*(xa + xb))
+        if (s%bar_labels) call append_bar_label(b, s, j, xa, xb, ya, yb, ymin, ymax, ax_b, ax_h, ysc)
     end subroutine append_bar
 
     ! The error bar on top of a bar. It is centred on the end of the bar,
@@ -1445,18 +1446,25 @@ contains
 
     ! The value written at the end of a bar. The padding is in points, which
     ! is why this waits until the bar has been placed on the canvas.
-    subroutine append_bar_label(b, s, j, xa, xb, ya, yb)
+    subroutine append_bar_label(b, s, j, xa, xb, ya, yb, ymin, ymax, ax_b, ax_h, ysc)
         class(renderer_t), intent(inout) :: b
         type(series_t), intent(in) :: s
         integer, intent(in) :: j
-        real(dp), intent(in) :: xa, xb, ya, yb
+        real(dp), intent(in) :: xa, xb, ya, yb, ymin, ymax, ax_b, ax_h
+        type(scale_t), intent(in) :: ysc
         character(len=32) :: txt
-        real(dp) :: tx, ty, fs
+        character(len=7) :: col
+        real(dp) :: tx, ty, fs, top_y, phi
         integer :: tn
+        type(text_t) :: lt
 
         txt = ""
         fs = s%bar_label_size
-        if (len_trim(s%bar_fmt) > 0) then
+        col = rc_text_color
+        if (len_trim(s%bar_label_color) > 0) col = s%bar_label_color
+        if (allocated(s%bar_custom_labels)) then
+            if (j <= size(s%bar_custom_labels)) txt = s%bar_custom_labels(j)
+        else if (len_trim(s%bar_fmt) > 0) then
             write (txt, s%bar_fmt) s%y(j)
         else
             call format_tick_to(s%y(j), .false., txt, tn)
@@ -1466,19 +1474,54 @@ contains
             tx = xb + s%bar_pad + 1.0_dp
             if (xb < xa) tx = xb - s%bar_pad - 1.0_dp
             ty = 0.5_dp*(ya + yb) + text_mid(fs)
-            if (xb < xa) then
-                call append_text(b, tx, ty, trim(adjustl(txt)), "right", fs, rc_text_color)
+            if (s%bar_label_has_box .or. abs(s%bar_label_rot) > 1.0e-9_dp) then
+                lt%s = trim(adjustl(txt))
+                lt%fontsize = fs
+                lt%color = col
+                lt%ha = merge("right", "left ", xb < xa)
+                lt%va = "center"
+                lt%rot = s%bar_label_rot
+                lt%has_box = s%bar_label_has_box
+                lt%box_fc = s%bar_label_box_fc
+                lt%box_ec = s%bar_label_box_ec
+                lt%box_pad = s%bar_label_box_pad
+                call append_annotation(b, lt, tx, 0.5_dp*(ya + yb))
+            else if (xb < xa) then
+                call append_text(b, tx, ty, trim(adjustl(txt)), "right", fs, col)
             else
-                call append_text(b, tx, ty, trim(adjustl(txt)), "left", fs, rc_text_color)
+                call append_text(b, tx, ty, trim(adjustl(txt)), "left", fs, col)
             end if
         else
-            ! Above the top of the bar, or below it for a bar that hangs
-            ! down. 0.21 em is the descent of the font, which is what puts
-            ! the bottom of the text, not its baseline, at the padding.
-            ty = min(ya, yb) - s%bar_pad - text_descent(fs)
-            if (yb > ya) ty = max(ya, yb) + s%bar_pad + text_ascent(fs)
+            ! Above the top of the bar (and above any upward error bar), or
+            ! below it for a bar that hangs down.
+            top_y = min(ya, yb)
+            if (allocated(s%eyhi) .and. yb <= ya) then
+                phi = map_y(bar_base(s, j) + s%y(j) + arm(s%eyhi, j), ymin, ymax, ax_b, ax_h, ysc)
+                top_y = min(top_y, phi)
+            end if
             tx = 0.5_dp*(xa + xb)
-            call append_text(b, tx, ty, trim(adjustl(txt)), "center", fs, rc_text_color)
+            if (s%bar_label_has_box .or. abs(s%bar_label_rot) > 1.0e-9_dp) then
+                lt%s = trim(adjustl(txt))
+                lt%fontsize = fs
+                lt%color = col
+                lt%ha = "center"
+                lt%va = merge("top   ", "bottom", yb > ya)
+                lt%rot = s%bar_label_rot
+                lt%has_box = s%bar_label_has_box
+                lt%box_fc = s%bar_label_box_fc
+                lt%box_ec = s%bar_label_box_ec
+                lt%box_pad = s%bar_label_box_pad
+                if (yb > ya) then
+                    ty = max(ya, yb) + s%bar_pad
+                else
+                    ty = top_y - s%bar_pad
+                end if
+                call append_annotation(b, lt, tx, ty)
+            else
+                ty = top_y - s%bar_pad - text_descent(fs)
+                if (yb > ya) ty = max(ya, yb) + s%bar_pad + text_ascent(fs)
+                call append_text(b, tx, ty, trim(adjustl(txt)), "center", fs, col)
+            end if
         end if
     end subroutine append_bar_label
 
@@ -2025,7 +2068,7 @@ contains
     ! base, when it is positive, is MultipleLocator: ticks every base
     ! units rather than wherever the automatic locator would put them.
     subroutine axis_ticks(n_user, user_pos, vmin, vmax, sc, nbins, is_date, &
-                          t, nt, date_unit, base)
+                          t, nt, date_unit, base, maxn)
         integer, intent(in) :: n_user
         real(dp), intent(in) :: user_pos(MAX_TICKS), vmin, vmax
         type(scale_t), intent(in) :: sc
@@ -2035,6 +2078,7 @@ contains
         integer, intent(out) :: nt
         integer, intent(out) :: date_unit
         real(dp), intent(in), optional :: base
+        logical, intent(in), optional :: maxn
 
         date_unit = 0
         if (present(base)) then
@@ -2057,7 +2101,7 @@ contains
             case (SCALE_SYMLOG)
                 call symlog_ticks(vmin, vmax, t, nt)
             case default
-                call linear_ticks(vmin, vmax, nbins, t, nt)
+                call linear_ticks(vmin, vmax, nbins, t, nt, maxn)
             end select
         end if
     end subroutine axis_ticks
@@ -4565,10 +4609,10 @@ contains
 
         call axis_ticks(a%n_xticks, a%xtick_pos, xmin, xmax, xsc, &
                         nbins_for(a%xtick_nbins, ax_w, a%xtick_size, .true.), a%x_date, &
-                        xticks, nxt, x_unit, a%xtick_base)
+                        xticks, nxt, x_unit, a%xtick_base, a%xtick_maxn)
         call axis_ticks(a%n_yticks, a%ytick_pos, min(ymin, ymax), max(ymin, ymax), &
                         ysc, nbins_for(a%ytick_nbins, ax_h, a%ytick_size, .false.), &
-                        a%y_date, yticks, nyt, y_unit, a%ytick_base)
+                        a%y_date, yticks, nyt, y_unit, a%ytick_base, a%ytick_maxn)
         if (a%n_xticks == 0) call prune_ticks(a%xtick_prune, xticks, nxt)
         if (a%n_yticks == 0) call prune_ticks(a%ytick_prune, yticks, nyt)
         xfmt = axis_fmt(xticks, nxt, a, .true., xmin, xmax)
@@ -4639,6 +4683,13 @@ contains
 
         call set_clip(ax_l, ax_t, ax_w, ax_h)
         grid_done = .false.
+        if (a%axisbelow) then
+            call append_grid(b, a, xticks, nxt, yticks, nyt, xminor, nxm, &
+                             yminor, nym, xmin, xmax, &
+                             ymin, ymax, ax_l, ax_r, ax_t, ax_b, ax_w, ax_h, &
+                             xsc, ysc)
+            grid_done = .true.
+        end if
         do ii = 1, a%n_series
             i = ord(ii)
             if (.not. grid_done .and. series_z(a%series(i)) >= Z_GRID) then
@@ -4721,23 +4772,49 @@ contains
                                    ax_l, ax_w, ax_b, ax_h, xsc, ysc)
                 cycle
             case (SERIES_HLINES)
+                if (.not. a%series(i)%clip_on) cycle
                 do j = 1, n
-                    py = map_y(a%series(i)%y(j), ymin, ymax, ax_b, ax_h, ysc)
-                    call append_line(b, &
-                        map_x(a%series(i)%x(j), xmin, xmax, ax_l, ax_w, xsc), py, &
-                        map_x(a%series(i)%y2(j), xmin, xmax, ax_l, ax_w, xsc), py, &
-                        trim(a%series(i)%color), a%series(i)%linewidth, &
-                        a%series(i)%linestyle, a%series(i)%alpha)
+                    if (a%series(i)%xform == XFORM_XAXIS .or. a%series(i)%xform == XFORM_AXES) then
+                        py = ax_b - a%series(i)%y(j)*ax_h
+                    else
+                        py = map_y(a%series(i)%y(j), ymin, ymax, ax_b, ax_h, ysc)
+                    end if
+                    if (a%series(i)%xform == XFORM_YAXIS .or. a%series(i)%xform == XFORM_AXES) then
+                        call append_line(b, &
+                            ax_l + a%series(i)%x(j)*ax_w, py, &
+                            ax_l + a%series(i)%y2(j)*ax_w, py, &
+                            trim(a%series(i)%color), a%series(i)%linewidth, &
+                            a%series(i)%linestyle, a%series(i)%alpha)
+                    else
+                        call append_line(b, &
+                            map_x(a%series(i)%x(j), xmin, xmax, ax_l, ax_w, xsc), py, &
+                            map_x(a%series(i)%y2(j), xmin, xmax, ax_l, ax_w, xsc), py, &
+                            trim(a%series(i)%color), a%series(i)%linewidth, &
+                            a%series(i)%linestyle, a%series(i)%alpha)
+                    end if
                 end do
                 cycle
             case (SERIES_VLINES)
+                if (.not. a%series(i)%clip_on) cycle
                 do j = 1, n
-                    px = map_x(a%series(i)%x(j), xmin, xmax, ax_l, ax_w, xsc)
-                    call append_line(b, px, &
-                        map_y(a%series(i)%y(j), ymin, ymax, ax_b, ax_h, ysc), px, &
-                        map_y(a%series(i)%y2(j), ymin, ymax, ax_b, ax_h, ysc), &
-                        trim(a%series(i)%color), a%series(i)%linewidth, &
-                        a%series(i)%linestyle, a%series(i)%alpha)
+                    if (a%series(i)%xform == XFORM_YAXIS .or. a%series(i)%xform == XFORM_AXES) then
+                        px = ax_l + a%series(i)%x(j)*ax_w
+                    else
+                        px = map_x(a%series(i)%x(j), xmin, xmax, ax_l, ax_w, xsc)
+                    end if
+                    if (a%series(i)%xform == XFORM_XAXIS .or. a%series(i)%xform == XFORM_AXES) then
+                        call append_line(b, px, &
+                            ax_b - a%series(i)%y(j)*ax_h, px, &
+                            ax_b - a%series(i)%y2(j)*ax_h, &
+                            trim(a%series(i)%color), a%series(i)%linewidth, &
+                            a%series(i)%linestyle, a%series(i)%alpha)
+                    else
+                        call append_line(b, px, &
+                            map_y(a%series(i)%y(j), ymin, ymax, ax_b, ax_h, ysc), px, &
+                            map_y(a%series(i)%y2(j), ymin, ymax, ax_b, ax_h, ysc), &
+                            trim(a%series(i)%color), a%series(i)%linewidth, &
+                            a%series(i)%linestyle, a%series(i)%alpha)
+                    end if
                 end do
                 cycle
             case (SERIES_PATCH)
@@ -4841,18 +4918,10 @@ contains
             call append_grid(b, a, xticks, nxt, yticks, nyt, xminor, nxm, &
                                  yminor, nym, xmin, xmax, &
                              ymin, ymax, ax_l, ax_r, ax_t, ax_b, ax_w, ax_h, xsc, ysc)
-        ! annotations, in data coordinates
+        ! Clipped annotations inside the axes box
         do i = 1, a%n_texts
-            ! figtext is placed on the canvas, so it waits until the clip
-            ! is dropped below.
-            if (a%texts(i)%in_fig) cycle
-            if (a%texts(i)%in_axes) then
-                px = ax_l + a%texts(i)%x*ax_w
-                py = ax_b - a%texts(i)%y*ax_h
-            else
-                px = map_x(a%texts(i)%x, xmin, xmax, ax_l, ax_w, xsc)
-                py = map_y(a%texts(i)%y, ymin, ymax, ax_b, ax_h, ysc)
-            end if
+            if (a%texts(i)%in_fig .or. .not. a%texts(i)%clip_on) cycle
+            call text_coords(a%texts(i), xmin, xmax, ymin, ymax, ax_l, ax_w, ax_b, ax_h, xsc, ysc, px, py)
             if (a%texts(i)%has_arrow) &
                 call append_arrow(b, a%texts(i), px, py, &
                                   map_x(a%texts(i)%xtail, xmin, xmax, ax_l, ax_w, xsc), &
@@ -4862,13 +4931,72 @@ contains
 
         call clear_clip()
 
+        ! Unclipped hlines / vlines (clip_on=.false.)
+        do i = 1, a%n_series
+            if (a%series(i)%clip_on) cycle
+            n = a%series(i)%n
+            select case (a%series(i)%kind)
+            case (SERIES_HLINES)
+                do j = 1, n
+                    if (a%series(i)%xform == XFORM_XAXIS .or. a%series(i)%xform == XFORM_AXES) then
+                        py = ax_b - a%series(i)%y(j)*ax_h
+                    else
+                        py = map_y(a%series(i)%y(j), ymin, ymax, ax_b, ax_h, ysc)
+                    end if
+                    if (a%series(i)%xform == XFORM_YAXIS .or. a%series(i)%xform == XFORM_AXES) then
+                        call append_line(b, &
+                            ax_l + a%series(i)%x(j)*ax_w, py, &
+                            ax_l + a%series(i)%y2(j)*ax_w, py, &
+                            trim(a%series(i)%color), a%series(i)%linewidth, &
+                            a%series(i)%linestyle, a%series(i)%alpha)
+                    else
+                        call append_line(b, &
+                            map_x(a%series(i)%x(j), xmin, xmax, ax_l, ax_w, xsc), py, &
+                            map_x(a%series(i)%y2(j), xmin, xmax, ax_l, ax_w, xsc), py, &
+                            trim(a%series(i)%color), a%series(i)%linewidth, &
+                            a%series(i)%linestyle, a%series(i)%alpha)
+                    end if
+                end do
+            case (SERIES_VLINES)
+                do j = 1, n
+                    if (a%series(i)%xform == XFORM_YAXIS .or. a%series(i)%xform == XFORM_AXES) then
+                        px = ax_l + a%series(i)%x(j)*ax_w
+                    else
+                        px = map_x(a%series(i)%x(j), xmin, xmax, ax_l, ax_w, xsc)
+                    end if
+                    if (a%series(i)%xform == XFORM_XAXIS .or. a%series(i)%xform == XFORM_AXES) then
+                        call append_line(b, px, &
+                            ax_b - a%series(i)%y(j)*ax_h, px, &
+                            ax_b - a%series(i)%y2(j)*ax_h, &
+                            trim(a%series(i)%color), a%series(i)%linewidth, &
+                            a%series(i)%linestyle, a%series(i)%alpha)
+                    else
+                        call append_line(b, px, &
+                            map_y(a%series(i)%y(j), ymin, ymax, ax_b, ax_h, ysc), px, &
+                            map_y(a%series(i)%y2(j), ymin, ymax, ax_b, ax_h, ysc), &
+                            trim(a%series(i)%color), a%series(i)%linewidth, &
+                            a%series(i)%linestyle, a%series(i)%alpha)
+                    end if
+                end do
+            end select
+        end do
+
         call append_quiverkeys(b, a, xmin, xmax, ymin, ymax, ax_l, ax_w, ax_b, ax_h, &
                                xsc, ysc, W, H)
 
+        ! Unclipped annotations (matplotlib's default for text/annotate) and figtext
         do i = 1, a%n_texts
-            if (.not. a%texts(i)%in_fig) cycle
-            call append_annotation(b, a%texts(i), a%texts(i)%x*W, &
-                                   (1.0_dp - a%texts(i)%y)*H)
+            if (a%texts(i)%in_fig) then
+                call append_annotation(b, a%texts(i), a%texts(i)%x*W, &
+                                       (1.0_dp - a%texts(i)%y)*H)
+            else if (.not. a%texts(i)%clip_on) then
+                call text_coords(a%texts(i), xmin, xmax, ymin, ymax, ax_l, ax_w, ax_b, ax_h, xsc, ysc, px, py)
+                if (a%texts(i)%has_arrow) &
+                    call append_arrow(b, a%texts(i), px, py, &
+                                      map_x(a%texts(i)%xtail, xmin, xmax, ax_l, ax_w, xsc), &
+                                      map_y(a%texts(i)%ytail, ymin, ymax, ax_b, ax_h, ysc))
+                call append_annotation(b, a%texts(i), px, py)
+            end if
         end do
 
         ! spines. All four still go out as one <rect>, so a plot that leaves
@@ -4906,7 +5034,7 @@ contains
                 call tick_label(a%xtick_labeled, a%xtick_lab, i, xticks(i), xsc, &
                                 xfmt, x_unit, lbl, ln)
                 call append_tick_text(b, px, xtick_base(a, x_edge), lbl(1:ln), &
-                                      "center", a%xtick_size, a%xtick_rot)
+                                      "center", a%xtick_size, a%xtick_rot, a%xtick_color)
             end if
         end do
         do i = 1, nxm
@@ -4919,7 +5047,7 @@ contains
             call log_minor_label(xminor(i), xsc, xmin, xmax, lbl, ln)
             if (ln > 0) &
                 call append_tick_text(b, px, xtick_base(a, x_edge), lbl(1:ln), &
-                                      "center", a%xtick_size, a%xtick_rot)
+                                      "center", a%xtick_size, a%xtick_rot, a%xtick_color)
         end do
 
         ! y ticks, on the left unless this is a twinx
@@ -4937,10 +5065,10 @@ contains
             if (.not. a%yticklabels_off) then
                 call tick_label(a%ytick_labeled, a%ytick_lab, i, yticks(i), ysc, &
                                 yfmt, y_unit, lbl, ln)
-                call append_tick_text(b, y_edge + y_out*(TICK_LEN + TICK_PAD), &
+                call append_tick_text(b, y_edge + y_out*(TICK_LEN + a%ytick_pad), &
                                       py + 0.5_dp*text_ascent(a%ytick_size), lbl(1:ln), &
                                       merge("left ", "right", a%y_right), &
-                                      a%ytick_size, a%ytick_rot)
+                                      a%ytick_size, a%ytick_rot, a%ytick_color)
             end if
         end do
         do i = 1, nym
@@ -4950,10 +5078,10 @@ contains
             if (a%yticklabels_off) cycle
             call log_minor_label(yminor(i), ysc, ymin, ymax, lbl, ln)
             if (ln > 0) &
-                call append_tick_text(b, y_edge + y_out*(TICK_LEN + TICK_PAD), &
+                call append_tick_text(b, y_edge + y_out*(TICK_LEN + a%ytick_pad), &
                                       py + 0.5_dp*text_ascent(a%ytick_size), lbl(1:ln), &
                                       merge("left ", "right", a%y_right), &
-                                      a%ytick_size, a%ytick_rot)
+                                      a%ytick_size, a%ytick_rot, a%ytick_color)
         end do
 
         ! What the labels left out, written once at the end of the axis:
@@ -5452,5 +5580,26 @@ contains
         end if
         png = r%bytes()
     end function render_png
+
+    subroutine text_coords(t, xmin, xmax, ymin, ymax, ax_l, ax_w, ax_b, ax_h, xsc, ysc, px, py)
+        type(text_t), intent(in) :: t
+        real(dp), intent(in) :: xmin, xmax, ymin, ymax, ax_l, ax_w, ax_b, ax_h
+        type(scale_t), intent(in) :: xsc, ysc
+        real(dp), intent(out) :: px, py
+
+        if (t%in_axes .or. t%xform == XFORM_AXES) then
+            px = ax_l + t%x*ax_w
+            py = ax_b - t%y*ax_h
+        else if (t%xform == XFORM_XAXIS) then
+            px = map_x(t%x, xmin, xmax, ax_l, ax_w, xsc)
+            py = ax_b - t%y*ax_h
+        else if (t%xform == XFORM_YAXIS) then
+            px = ax_l + t%x*ax_w
+            py = map_y(t%y, ymin, ymax, ax_b, ax_h, ysc)
+        else
+            px = map_x(t%x, xmin, xmax, ax_l, ax_w, xsc)
+            py = map_y(t%y, ymin, ymax, ax_b, ax_h, ysc)
+        end if
+    end subroutine text_coords
 
 end module fplotlib_draw

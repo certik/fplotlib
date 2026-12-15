@@ -1112,7 +1112,7 @@ contains
         ! by the same angle.
         if (abs(ang) > 360.0_dp) ang = turn_angle(ang)
         if (len_trim(s) == 0) return
-        if (math_is(s)) then
+        if (rc_parse_math .and. math_is(s)) then
             call append_math(b, x, y, s, f, brush(color), an, bl, ang)
         else
             call text_layout(s, f%size, text_face(f%weight, f%slant), 0.0_dp, &
@@ -1154,7 +1154,7 @@ contains
         sl = SLANT_ROMAN
         if (present(weight)) wt = weight
         if (present(slant)) sl = slant
-        if (math_is(s)) then
+        if (rc_parse_math .and. math_is(s)) then
             w = math_width(s, size, text_face(wt, sl))
         else
             w = text_width(s, size, text_face(wt, sl))
@@ -1351,6 +1351,8 @@ contains
         real(dp), intent(in) :: px, py
         integer :: nl, k, i0, i1, base
         real(dp) :: lh, dy, wmax, x0, y0, pad, hgt, asc, desc
+        real(dp) :: ang, rad, ca, sa, bx(4), by(4), rx(4), ry(4)
+        type(paint_t) :: bp
 
         lh = 1.2_dp*t%fontsize
         nl = line_count(t%s)
@@ -1396,6 +1398,22 @@ contains
             ! the text, and none at all once it has shrunk past nothing.
             if (wmax + 2.0_dp*pad < 0.0_dp .or. hgt + 2.0_dp*pad < 0.0_dp) then
                 continue
+            else if (abs(t%rot) > 1.0e-9_dp) then
+                ! Rotate the box corners about (px, py) by the same angle as the text.
+                ang = -t%rot
+                rad = ang*PI/180.0_dp
+                ca = cos(rad)
+                sa = sin(rad)
+                bx = [x0 - pad, x0 + wmax + pad, x0 + wmax + pad, x0 - pad] - px
+                by = [y0 - pad, y0 - pad, y0 + hgt + pad, y0 + hgt + pad] - py
+                rx = px + bx*ca - by*sa
+                ry = py + bx*sa + by*ca
+                call put_path(b, rx, ry, [VERB_MOVE, VERB_LINE, VERB_LINE, VERB_LINE, VERB_CLOSE], &
+                              5, brush(trim(t%box_fc), t%box_alpha))
+                if (len_trim(t%box_ec) > 0) then
+                    call put_path(b, rx, ry, [VERB_MOVE, VERB_LINE, VERB_LINE, VERB_LINE, VERB_CLOSE], &
+                                  5, pen(trim(t%box_ec), 1.0_dp))
+                end if
             else if (trim(t%box_style) == "round") then
                 call append_round_rect(b, x0 - pad, y0 - pad, wmax + 2.0_dp*pad, &
                                        hgt + 2.0_dp*pad, max(pad, 0.0_dp), trim(t%box_fc), &
@@ -1746,11 +1764,17 @@ contains
     end subroutine append_tick_at
 
     ! A tick label, rotated about its anchor when asked.
-    subroutine append_tick_text(b, x, y, s, anchor, fontsize, rot)
+    subroutine append_tick_text(b, x, y, s, anchor, fontsize, rot, color)
         class(renderer_t), intent(inout) :: b
         real(dp), intent(in) :: x, y, fontsize, rot
         character(len=*), intent(in) :: s, anchor
-        call append_text(b, x, y, s, anchor, fontsize, rc_text_color, rot)
+        character(len=*), intent(in), optional :: color
+        character(len=7) :: col
+        col = rc_text_color
+        if (present(color)) then
+            if (len_trim(color) > 0) col = color
+        end if
+        call append_text(b, x, y, s, anchor, fontsize, col, rot)
     end subroutine append_tick_text
 
 end module fplotlib_artist

@@ -182,6 +182,7 @@ contains
         s = adjustl(fmt)
         n = len_trim(s)
         if (n == 0) return
+        if (lower(s(1:n)) == "none") return
 
         i = 1
         do while (i <= n)

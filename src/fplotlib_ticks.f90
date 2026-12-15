@@ -65,19 +65,38 @@ contains
     ! ten; of those it takes the smallest that covers the range in nbins
     ! intervals, and then backs off to a larger one only if the smaller
     ! leaves fewer than two ticks inside the view.
-    recursive subroutine linear_ticks(vmin, vmax, nbins, ticks, n_ticks)
+    recursive subroutine linear_ticks(vmin, vmax, nbins, ticks, n_ticks, maxn)
         real(dp), intent(in) :: vmin, vmax
         integer, intent(in) :: nbins
         real(dp), intent(out) :: ticks(MAX_TICKS)
         integer, intent(out) :: n_ticks
+        logical, intent(in), optional :: maxn
         ! The steps, one decade below and one above, as matplotlib's
-        ! _staircase builds them.
-        real(dp), parameter :: STEPS(10) = [ &
+        ! _staircase builds them. AutoLocator uses 1/2/2.5/5; MaxNLocator(steps=None)
+        ! also allows 1.5/3/4/6/8.
+        real(dp), parameter :: STEPS_AUTO(10) = [ &
             0.1_dp, 0.2_dp, 0.25_dp, 0.5_dp, &
             1.0_dp, 2.0_dp, 2.5_dp, 5.0_dp, 10.0_dp, 20.0_dp]
+        real(dp), parameter :: STEPS_MAXN(21) = [ &
+            0.1_dp, 0.15_dp, 0.2_dp, 0.25_dp, 0.3_dp, 0.4_dp, 0.5_dp, 0.6_dp, 0.8_dp, &
+            1.0_dp, 1.5_dp, 2.0_dp, 2.5_dp, 3.0_dp, 4.0_dp, 5.0_dp, 6.0_dp, 8.0_dp, &
+            10.0_dp, 15.0_dp, 20.0_dp]
+        real(dp) :: steps(21)
+        integer :: n_steps
+        logical :: use_maxn
         real(dp) :: lo, hi, scal, off, raw, step, base, t
         real(dp) :: v0, v1
         integer :: nb, i, k, first, low, high, n, inside
+
+        use_maxn = .false.
+        if (present(maxn)) use_maxn = maxn
+        if (use_maxn) then
+            n_steps = size(STEPS_MAXN)
+            steps(1:n_steps) = STEPS_MAXN
+        else
+            n_steps = size(STEPS_AUTO)
+            steps(1:n_steps) = STEPS_AUTO
+        end if
 
         ! A range made of missing data has no ticks.
         n_ticks = 0
@@ -85,7 +104,7 @@ contains
         if (.not. ieee_is_finite(vmax - vmin)) then
             ! A range wider than the largest double: the ticks of half of
             ! it, doubled, which are as round and all finite.
-            call linear_ticks(0.5_dp*vmin, 0.5_dp*vmax, nbins, ticks, n_ticks)
+            call linear_ticks(0.5_dp*vmin, 0.5_dp*vmax, nbins, ticks, n_ticks, maxn)
             ticks(1:n_ticks) = 2.0_dp*ticks(1:n_ticks)
             return
         end if
@@ -108,9 +127,9 @@ contains
         v1 = hi - off
         raw = (v1 - v0)/real(nb, dp)
 
-        first = size(STEPS)
-        do i = 1, size(STEPS)
-            if (STEPS(i)*scal >= raw) then
+        first = n_steps
+        do i = 1, n_steps
+            if (steps(i)*scal >= raw) then
                 first = i
                 exit
             end if
@@ -118,7 +137,7 @@ contains
 
         n = 0
         do k = first, 1, -1
-            step = STEPS(k)*scal
+            step = steps(k)*scal
             base = real_floor(v0/step)*step
             low = edge_le((v0 - base)/step)
             high = edge_ge((v1 - base)/step)
