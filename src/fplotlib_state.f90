@@ -152,6 +152,8 @@ module fplotlib_state
         integer, allocatable :: claim(:, :)
     end type stream_t
 
+    integer, parameter :: XFORM_DATA = 0, XFORM_AXES = 1, XFORM_XAXIS = 2, XFORM_YAXIS = 3
+
     type :: series_t
         integer :: kind = SERIES_LINE
         integer :: n = 0
@@ -240,7 +242,13 @@ module fplotlib_state
         logical :: bar_labels = .false.
         real(dp) :: bar_pad = 3.0_dp
         real(dp) :: bar_label_size = 10.0_dp
+        real(dp) :: bar_label_rot = 0.0_dp
         character(len=16) :: bar_fmt = ""
+        character(len=7) :: bar_label_color = ""
+        logical :: bar_label_has_box = .false.
+        character(len=7) :: bar_label_box_fc = "#ffffff", bar_label_box_ec = ""
+        real(dp) :: bar_label_box_pad = 0.3_dp
+        character(len=32), allocatable :: bar_custom_labels(:)
         ! matplotlib's hatch: the lines ruled over the fill, and the colour
         ! they are ruled in, black unless an edge colour was named.
         character(len=8) :: hatch = ""
@@ -262,6 +270,8 @@ module fplotlib_state
         ! An arrow reaches past the data it belongs to, and mplot3d leaves
         ! the limits to the points the arrows are drawn at.
         logical :: nolim = .false.
+        logical :: clip_on = .true.
+        integer :: xform = XFORM_DATA
         character(len=128) :: label = ""
     end type series_t
 
@@ -299,6 +309,8 @@ module fplotlib_state
         ! note stays put when the data range changes.
         logical :: in_fig = .false.
         logical :: in_axes = .false.
+        integer :: xform = XFORM_DATA
+        logical :: clip_on = .false.
         character(len=256) :: s = ""
     end type text_t
 
@@ -431,12 +443,17 @@ module fplotlib_state
         real(dp) :: xtick_dir = 1.0_dp, ytick_dir = 1.0_dp
         real(dp) :: xtick_rot = 0.0_dp, ytick_rot = 0.0_dp
         real(dp) :: xtick_size = TICK_FONT, ytick_size = TICK_FONT
+        real(dp) :: xtick_pad = TICK_PAD, ytick_pad = TICK_PAD
+        character(len=7) :: xtick_color = "", ytick_color = ""
         real(dp) :: title_size = TITLE_FONT
+        real(dp) :: title_pad = TITLE_PAD
         real(dp) :: xlabel_size = LABEL_FONT, ylabel_size = LABEL_FONT
         ! loc is "center", "left" or "right"; the pads are matplotlib's
         ! labelpad in points, measured from its default of LABEL_PAD.
         character(len=6) :: title_loc = "center"
         real(dp) :: xlabel_pad = LABEL_PAD, ylabel_pad = LABEL_PAD
+        logical :: axisbelow = .false.
+        logical :: xtick_maxn = .false., ytick_maxn = .false.
         ! Face of the title and the two axis labels.
         integer :: title_w = WEIGHT_NORMAL, title_sl = SLANT_ROMAN
         integer :: xlabel_w = WEIGHT_NORMAL, xlabel_sl = SLANT_ROMAN
@@ -589,6 +606,7 @@ module fplotlib_state
     character(len=7), save :: rc_axes_face = "#ffffff"
     character(len=7), save :: rc_grid_color = "#b0b0b0"
     character(len=7), save :: rc_text_color = "#000000"
+    logical, save :: rc_parse_math = .true.
     character(len=7), save :: rc_spine_color = "#000000"
     real(dp), save :: rc_grid_lw = 0.8_dp
     real(dp), save :: rc_spine_lw = 0.8_dp

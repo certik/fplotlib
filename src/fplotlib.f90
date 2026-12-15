@@ -66,7 +66,7 @@ module fplotlib
     public :: quiver, quiverkey
     public :: axhspan, axvspan, hlines, vlines, bar_label
     public :: step, stem, pie, boxplot, violinplot
-    public :: axis, set_aspect, tick_params, spines
+    public :: axis, set_aspect, tick_params, spines, set_axisbelow
     public :: margins, autoscale
     public :: text, annotate, figtext, textbox, set_facecolor
     public :: xticks, yticks, minorticks_on, locator_params
@@ -180,6 +180,7 @@ module fplotlib
         procedure :: legend => ax_legend
         procedure :: tick_params => ax_tick_params
         procedure :: spines => ax_spines
+        procedure :: set_axisbelow => ax_set_axisbelow
         procedure :: axis => ax_axis
         procedure :: set_zorder => ax_set_zorder
         procedure :: axes3d => ax_axes3d
@@ -498,6 +499,7 @@ contains
         rc_axes_face = "#ffffff"
         rc_grid_color = "#b0b0b0"
         rc_text_color = "#000000"
+        rc_parse_math = .true.
         rc_spine_color = "#000000"
         rc_grid_lw = 0.8_dp
         rc_spine_lw = 0.8_dp
@@ -570,9 +572,9 @@ contains
     ! Individual rcParams, for the settings a user is most likely to want
     ! without adopting a whole style.
     subroutine rc(figsize, dpi, fontsize, linewidth, grid, facecolor, &
-                  axes_facecolor, grid_color, text_color, color_cycle)
+                  axes_facecolor, grid_color, text_color, color_cycle, parse_math)
         real(dp), intent(in), optional :: figsize(2), dpi, fontsize, linewidth
-        logical, intent(in), optional :: grid
+        logical, intent(in), optional :: grid, parse_math
         character(len=*), intent(in), optional :: facecolor, axes_facecolor
         character(len=*), intent(in), optional :: grid_color, text_color
         character(len=7), intent(in), optional :: color_cycle(:)
@@ -611,6 +613,7 @@ contains
             rc_spine_color = rc_text_color
         end if
         if (present(color_cycle)) call set_cycle(color_cycle)
+        if (present(parse_math)) rc_parse_math = parse_math
     end subroutine rc
 
     ! Load an external TrueType (.ttf) or OpenType (.otf) font file at run time.
@@ -1607,11 +1610,13 @@ contains
     subroutine ax_bar(self, x, height, width, color, label, alpha, bottom, &
                       colors, edgecolor, linewidth, hatch, yerr, align, &
                       tick_label, ecolor, capsize, &
-                      title, xlabel, ylabel, xlim, ylim, grid, legend, savefig, show)
+                      title, xlabel, ylabel, xlim, ylim, grid, legend, savefig, show, &
+                      yerr_lo, yerr_hi, elinewidth)
         class(axes), intent(in) :: self
         real(dp), intent(in) :: x(:), height(:)
         real(dp), intent(in), optional :: width, alpha, bottom(:), linewidth
-        real(dp), intent(in), optional :: yerr(:), capsize, xlim(2), ylim(2)
+        real(dp), intent(in), optional :: yerr(:), yerr_lo(:), yerr_hi(:)
+        real(dp), intent(in), optional :: capsize, elinewidth, xlim(2), ylim(2)
         character(len=*), intent(in), optional :: color, label, edgecolor, hatch
         character(len=*), intent(in), optional :: colors(:), align, ecolor
         character(len=*), intent(in), optional :: tick_label(:)
@@ -1623,7 +1628,10 @@ contains
         call check_unit_arg("bar", "alpha", alpha)
         call check_size_arg("bar", "linewidth", linewidth)
         call check_errors_arg("bar", "yerr", yerr)
+        call check_errors_arg("bar", "yerr_lo", yerr_lo)
+        call check_errors_arg("bar", "yerr_hi", yerr_hi)
         call check_size_arg("bar", "capsize", capsize)
+        call check_size_arg("bar", "elinewidth", elinewidth)
         call check_finite_args("bar", "xlim", xlim)
         call check_finite_args("bar", "ylim", ylim)
 
@@ -1632,7 +1640,8 @@ contains
                  edgecolor, linewidth, hatch, yerr, align, tick_label, &
                  ecolor, capsize, title=title, xlabel=xlabel, ylabel=ylabel, &
                  xlim=xlim, ylim=ylim, grid=grid, legend=legend, &
-                 savefig=savefig, show=show)
+                 savefig=savefig, show=show, yerr_lo=yerr_lo, yerr_hi=yerr_hi, &
+                 elinewidth=elinewidth)
     end subroutine ax_bar
 
     subroutine ax_barh(self, y, width, height, color, label, alpha, left, &
@@ -1661,17 +1670,22 @@ contains
                   savefig=savefig, show=show)
     end subroutine ax_barh
 
-    subroutine ax_bar_label(self, fmt, padding, fontsize)
+    subroutine ax_bar_label(self, fmt, padding, fontsize, labels, rotation, &
+                            color, bbox_facecolor, bbox_edgecolor, bbox_pad)
         class(axes), intent(in) :: self
-        character(len=*), intent(in), optional :: fmt
-        real(dp), intent(in), optional :: padding, fontsize
+        character(len=*), intent(in), optional :: fmt, labels(:), color
+        character(len=*), intent(in), optional :: bbox_facecolor, bbox_edgecolor
+        real(dp), intent(in), optional :: padding, fontsize, rotation, bbox_pad
 
         ! Arguments checked as tools/gen_arg_checks.py tables them.
         call check_finite_arg("bar_label", "padding", padding)
         call check_size_arg("bar_label", "fontsize", fontsize)
+        call check_finite_arg("bar_label", "rotation", rotation)
+        call check_finite_arg("bar_label", "bbox_pad", bbox_pad)
 
         call ax_sca(self)
-        call bar_label(fmt, padding, fontsize)
+        call bar_label(fmt, padding, fontsize, labels, rotation, color, &
+                       bbox_facecolor, bbox_edgecolor, bbox_pad)
     end subroutine ax_bar_label
 
     subroutine ax_hist(self, x, bins, color, label, alpha, bin_edges, &
@@ -2708,30 +2722,34 @@ contains
         call axvspan(xmin, xmax, ymin, ymax, color, alpha, label)
     end subroutine ax_axvspan
 
-    subroutine ax_hlines(self, y, xmin, xmax, color, linestyle, lw, label)
+    subroutine ax_hlines(self, y, xmin, xmax, color, linestyle, lw, label, &
+                         transform, clip_on)
         class(axes), intent(in) :: self
         real(dp), intent(in) :: y(:), xmin, xmax
-        character(len=*), intent(in), optional :: color, linestyle, label
+        character(len=*), intent(in), optional :: color, linestyle, label, transform
         real(dp), intent(in), optional :: lw
+        logical, intent(in), optional :: clip_on
 
         ! Arguments checked as tools/gen_arg_checks.py tables them.
         call check_size_arg("hlines", "lw", lw)
 
         call ax_sca(self)
-        call hlines(y, xmin, xmax, color, linestyle, lw, label)
+        call hlines(y, xmin, xmax, color, linestyle, lw, label, transform, clip_on)
     end subroutine ax_hlines
 
-    subroutine ax_vlines(self, x, ymin, ymax, color, linestyle, lw, label)
+    subroutine ax_vlines(self, x, ymin, ymax, color, linestyle, lw, label, &
+                         transform, clip_on)
         class(axes), intent(in) :: self
         real(dp), intent(in) :: x(:), ymin, ymax
-        character(len=*), intent(in), optional :: color, linestyle, label
+        character(len=*), intent(in), optional :: color, linestyle, label, transform
         real(dp), intent(in), optional :: lw
+        logical, intent(in), optional :: clip_on
 
         ! Arguments checked as tools/gen_arg_checks.py tables them.
         call check_size_arg("vlines", "lw", lw)
 
         call ax_sca(self)
-        call vlines(x, ymin, ymax, color, linestyle, lw, label)
+        call vlines(x, ymin, ymax, color, linestyle, lw, label, transform, clip_on)
     end subroutine ax_vlines
 
     subroutine ax_axvline(self, x, color, linestyle, lw, label)
@@ -2762,20 +2780,27 @@ contains
     end subroutine ax_axline
 
     subroutine ax_text(self, x, y, s, color, fontsize, ha, fontweight, &
-                       fontstyle, transform)
+                       fontstyle, va, rotation, bbox_facecolor, bbox_edgecolor, &
+                       bbox_alpha, bbox_pad, transform, boxstyle, clip_on)
         class(axes), intent(in) :: self
         real(dp), intent(in) :: x, y
         character(len=*), intent(in) :: s
         character(len=*), intent(in), optional :: color, ha, fontweight, fontstyle
-        character(len=*), intent(in), optional :: transform
-        real(dp), intent(in), optional :: fontsize
+        character(len=*), intent(in), optional :: va, bbox_facecolor, bbox_edgecolor
+        character(len=*), intent(in), optional :: transform, boxstyle
+        real(dp), intent(in), optional :: fontsize, rotation, bbox_alpha, bbox_pad
+        logical, intent(in), optional :: clip_on
 
         ! Arguments checked as tools/gen_arg_checks.py tables them.
         call check_size_arg("text", "fontsize", fontsize)
+        call check_finite_arg("text", "rotation", rotation)
+        call check_unit_arg("text", "bbox_alpha", bbox_alpha)
+        call check_finite_arg("text", "bbox_pad", bbox_pad)
 
         call ax_sca(self)
         call text(x, y, s, color, fontsize, ha, fontweight, fontstyle, &
-                  transform=transform)
+                  va, rotation, bbox_facecolor, bbox_edgecolor, bbox_alpha, &
+                  bbox_pad, transform, boxstyle, clip_on)
     end subroutine ax_text
 
     subroutine ax_textbox(self, x, y, text, width, coords, ha, va, fontsize, &
@@ -2819,17 +2844,18 @@ contains
                       fontweight, fontstyle, transform=transform)
     end subroutine ax_annotate
 
-    subroutine ax_set_title(self, s, fontsize, fontweight, fontstyle, loc)
+    subroutine ax_set_title(self, s, fontsize, fontweight, fontstyle, loc, pad)
         class(axes), intent(in) :: self
         character(len=*), intent(in) :: s
-        real(dp), intent(in), optional :: fontsize
+        real(dp), intent(in), optional :: fontsize, pad
         character(len=*), intent(in), optional :: fontweight, fontstyle, loc
 
         ! Arguments checked as tools/gen_arg_checks.py tables them.
         call check_size_arg("set_title", "fontsize", fontsize)
+        call check_finite_arg("set_title", "pad", pad)
 
         call ax_sca(self)
-        call title(s, fontsize, fontweight, fontstyle, loc)
+        call title(s, fontsize, fontweight, fontstyle, loc, pad)
     end subroutine ax_set_title
 
     subroutine ax_set_xlabel(self, s, fontsize, fontweight, fontstyle, labelpad)
@@ -3002,18 +3028,20 @@ contains
         call legend(loc, fontsize, ncol, frameon, title, bbox_to_anchor)
     end subroutine ax_legend
 
-    subroutine ax_tick_params(self, axis, direction, length, labelsize, rotation)
+    subroutine ax_tick_params(self, axis, direction, length, labelsize, rotation, &
+                              colors, pad)
         class(axes), intent(in) :: self
-        character(len=*), intent(in), optional :: axis, direction
-        real(dp), intent(in), optional :: length, labelsize, rotation
+        character(len=*), intent(in), optional :: axis, direction, colors
+        real(dp), intent(in), optional :: length, labelsize, rotation, pad
 
         ! Arguments checked as tools/gen_arg_checks.py tables them.
         call check_size_arg("tick_params", "length", length)
         call check_size_arg("tick_params", "labelsize", labelsize)
         call check_finite_arg("tick_params", "rotation", rotation)
+        call check_finite_arg("tick_params", "pad", pad)
 
         call ax_sca(self)
-        call tick_params(axis, direction, length, labelsize, rotation)
+        call tick_params(axis, direction, length, labelsize, rotation, colors, pad)
     end subroutine ax_tick_params
 
     subroutine ax_spines(self, left, right, bottom, top)
@@ -3022,6 +3050,13 @@ contains
         call ax_sca(self)
         call spines(left, right, bottom, top)
     end subroutine ax_spines
+
+    subroutine ax_set_axisbelow(self, on)
+        class(axes), intent(in) :: self
+        logical, intent(in) :: on
+        call ax_sca(self)
+        call set_axisbelow(on)
+    end subroutine ax_set_axisbelow
 
     subroutine ax_axis(self, mode)
         class(axes), intent(in) :: self
@@ -3064,18 +3099,20 @@ contains
         if (present(fontstyle)) fig_suptitle_sl = slant_from_str(fontstyle)
     end subroutine suptitle
 
-    subroutine title(s, fontsize, fontweight, fontstyle, loc)
+    subroutine title(s, fontsize, fontweight, fontstyle, loc, pad)
         character(len=*), intent(in) :: s
-        real(dp), intent(in), optional :: fontsize
+        real(dp), intent(in), optional :: fontsize, pad
         character(len=*), intent(in), optional :: fontweight, fontstyle, loc
 
         ! Arguments checked as tools/gen_arg_checks.py tables them.
         call check_size_arg("title", "fontsize", fontsize)
+        call check_finite_arg("title", "pad", pad)
 
         call ensure_fig()
         ax(cur_i)%title = s
         if (present(loc)) ax(cur_i)%title_loc = loc
         if (present(fontsize)) ax(cur_i)%title_size = fontsize
+        if (present(pad)) ax(cur_i)%title_pad = pad
         if (present(fontweight)) ax(cur_i)%title_w = weight_from_str(fontweight)
         if (present(fontstyle)) ax(cur_i)%title_sl = slant_from_str(fontstyle)
     end subroutine title
@@ -3469,10 +3506,10 @@ contains
     ! matplotlib's locator_params: how many intervals the locator may use,
     ! and whether to drop the tick at one end so that it does not collide
     ! with a neighbouring subplot.
-    subroutine locator_params(axis, nbins, prune)
-        character(len=*), intent(in), optional :: axis, prune
+    subroutine locator_params(axis, nbins, prune, steps)
+        character(len=*), intent(in), optional :: axis, prune, steps
         integer, intent(in), optional :: nbins
-        logical :: dox, doy
+        logical :: dox, doy, use_maxn
 
         ! Arguments checked as tools/gen_arg_checks.py tables them.
         call check_count_arg("locator_params", "nbins", nbins)
@@ -3486,6 +3523,11 @@ contains
         if (present(prune)) then
             if (dox) ax(cur_i)%xtick_prune = prune
             if (doy) ax(cur_i)%ytick_prune = prune
+        end if
+        if (present(steps)) then
+            use_maxn = (lower(trim(steps)) == "maxn")
+            if (dox) ax(cur_i)%xtick_maxn = use_maxn
+            if (doy) ax(cur_i)%ytick_maxn = use_maxn
         end if
     end subroutine locator_params
 
@@ -6827,16 +6869,18 @@ contains
     ! matplotlib's tick_params, for the settings that change what is drawn:
     ! which axis, the tick direction, its length, and the size and rotation
     ! of the tick labels.
-    subroutine tick_params(axis, direction, length, labelsize, rotation)
-        character(len=*), intent(in), optional :: axis, direction
-        real(dp), intent(in), optional :: length, labelsize, rotation
+    subroutine tick_params(axis, direction, length, labelsize, rotation, colors, pad)
+        character(len=*), intent(in), optional :: axis, direction, colors
+        real(dp), intent(in), optional :: length, labelsize, rotation, pad
         logical :: dox, doy
         real(dp) :: d
+        character(len=7) :: col
 
         ! Arguments checked as tools/gen_arg_checks.py tables them.
         call check_size_arg("tick_params", "length", length)
         call check_size_arg("tick_params", "labelsize", labelsize)
         call check_finite_arg("tick_params", "rotation", rotation)
+        call check_finite_arg("tick_params", "pad", pad)
 
         call ensure_fig()
         dox = .true.
@@ -6879,6 +6923,15 @@ contains
             if (dox) ax(cur_i)%xtick_rot = rotation
             if (doy) ax(cur_i)%ytick_rot = rotation
         end if
+        if (present(colors)) then
+            col = resolve_color(colors)
+            if (dox) ax(cur_i)%xtick_color = col
+            if (doy) ax(cur_i)%ytick_color = col
+        end if
+        if (present(pad)) then
+            if (dox) ax(cur_i)%xtick_pad = pad
+            if (doy) ax(cur_i)%ytick_pad = pad
+        end if
     end subroutine tick_params
 
     ! Show or hide individual spines. Absent arguments are left alone.
@@ -6890,6 +6943,13 @@ contains
         if (present(bottom)) ax(cur_i)%spine(SPINE_BOTTOM) = bottom
         if (present(top)) ax(cur_i)%spine(SPINE_TOP) = top
     end subroutine spines
+
+    ! Place gridlines behind all patches and bars, as matplotlib's set_axisbelow(True).
+    subroutine set_axisbelow(on)
+        logical, intent(in) :: on
+        call ensure_fig()
+        ax(cur_i)%axisbelow = on
+    end subroutine set_axisbelow
 
     ! matplotlib's axis(): "on"/"off" for the frame, "equal"/"scaled" for
     ! square units, "tight" to drop the data margin, "auto" to undo them.
@@ -7267,10 +7327,12 @@ contains
     subroutine bar_num(x, height, width, color, label, alpha, bottom, colors, &
                        edgecolor, linewidth, hatch, yerr, align, tick_label, &
                        ecolor, capsize, &
-                       title, xlabel, ylabel, xlim, ylim, grid, legend, savefig, show)
+                       title, xlabel, ylabel, xlim, ylim, grid, legend, savefig, show, &
+                       yerr_lo, yerr_hi, elinewidth)
         real(dp), intent(in) :: x(:), height(:)
         real(dp), intent(in), optional :: width, alpha, bottom(:), linewidth
-        real(dp), intent(in), optional :: yerr(:), capsize, xlim(2), ylim(2)
+        real(dp), intent(in), optional :: yerr(:), yerr_lo(:), yerr_hi(:)
+        real(dp), intent(in), optional :: capsize, elinewidth, xlim(2), ylim(2)
         character(len=*), intent(in), optional :: color, label, edgecolor, hatch
         character(len=*), intent(in), optional :: colors(:), align, ecolor
         character(len=*), intent(in), optional :: tick_label(:)
@@ -7284,7 +7346,10 @@ contains
         call check_unit_arg("bar", "alpha", alpha)
         call check_size_arg("bar", "linewidth", linewidth)
         call check_errors_arg("bar", "yerr", yerr)
+        call check_errors_arg("bar", "yerr_lo", yerr_lo)
+        call check_errors_arg("bar", "yerr_hi", yerr_hi)
         call check_size_arg("bar", "capsize", capsize)
+        call check_size_arg("bar", "elinewidth", elinewidth)
         call check_finite_args("bar", "xlim", xlim)
         call check_finite_args("bar", "ylim", ylim)
 
@@ -7307,15 +7372,16 @@ contains
         if (is >= 1) then
             if (present(width)) ax(cur_i)%series(is)%width = width
             call bar_options(is, bottom, colors, edgecolor, linewidth, hatch)
-            if (present(yerr)) then
-                call set_arm(ax(cur_i)%series(is)%eylo, n, yerr)
-                call set_arm(ax(cur_i)%series(is)%eyhi, n, yerr)
+            if (present(yerr) .or. present(yerr_lo) .or. present(yerr_hi)) then
+                call set_arm(ax(cur_i)%series(is)%eylo, n, yerr, yerr_lo)
+                call set_arm(ax(cur_i)%series(is)%eyhi, n, yerr, yerr_hi)
                 ! matplotlib draws bar error bars in black, with no caps unless
                 ! a capsize is asked for.
                 ax(cur_i)%series(is)%ecolor = "#000000"
                 ax(cur_i)%series(is)%ecap = 0.0_dp
                 if (present(ecolor)) ax(cur_i)%series(is)%ecolor = resolve_color(ecolor)
                 if (present(capsize)) ax(cur_i)%series(is)%ecap = capsize
+                if (present(elinewidth)) ax(cur_i)%series(is)%elw = elinewidth
             end if
             if (present(tick_label)) call xticks(pos, tick_label)
         end if
@@ -7390,14 +7456,18 @@ contains
     ! Label every bar of the most recent bar series with its value. fmt is a
     ! Fortran edit descriptor such as "(f4.1)"; the default prints the value
     ! as compactly as it can.
-    subroutine bar_label(fmt, padding, fontsize)
-        character(len=*), intent(in), optional :: fmt
-        real(dp), intent(in), optional :: padding, fontsize
-        integer :: i
+    subroutine bar_label(fmt, padding, fontsize, labels, rotation, color, &
+                         bbox_facecolor, bbox_edgecolor, bbox_pad)
+        character(len=*), intent(in), optional :: fmt, labels(:), color
+        character(len=*), intent(in), optional :: bbox_facecolor, bbox_edgecolor
+        real(dp), intent(in), optional :: padding, fontsize, rotation, bbox_pad
+        integer :: i, j, nl
 
         ! Arguments checked as tools/gen_arg_checks.py tables them.
         call check_finite_arg("bar_label", "padding", padding)
         call check_size_arg("bar_label", "fontsize", fontsize)
+        call check_finite_arg("bar_label", "rotation", rotation)
+        call check_finite_arg("bar_label", "bbox_pad", bbox_pad)
 
         call ensure_fig()
         do i = ax(cur_i)%n_series, 1, -1
@@ -7408,6 +7478,30 @@ contains
                 if (present(fmt)) ax(cur_i)%series(i)%bar_fmt = fmt
                 if (present(padding)) ax(cur_i)%series(i)%bar_pad = padding
                 if (present(fontsize)) ax(cur_i)%series(i)%bar_label_size = fontsize
+                if (present(rotation)) ax(cur_i)%series(i)%bar_label_rot = rotation
+                if (present(color)) ax(cur_i)%series(i)%bar_label_color = resolve_color(color)
+                if (present(bbox_facecolor)) then
+                    ax(cur_i)%series(i)%bar_label_has_box = .true.
+                    ax(cur_i)%series(i)%bar_label_box_fc = resolve_color(bbox_facecolor)
+                end if
+                if (present(bbox_edgecolor)) then
+                    ax(cur_i)%series(i)%bar_label_has_box = .true.
+                    if (lower(trim(bbox_edgecolor)) == "none" .or. len_trim(bbox_edgecolor) == 0) then
+                        ax(cur_i)%series(i)%bar_label_box_ec = ""
+                    else
+                        ax(cur_i)%series(i)%bar_label_box_ec = resolve_color(bbox_edgecolor)
+                    end if
+                end if
+                if (present(bbox_pad)) ax(cur_i)%series(i)%bar_label_box_pad = bbox_pad
+                if (present(labels)) then
+                    nl = size(labels)
+                    if (allocated(ax(cur_i)%series(i)%bar_custom_labels)) &
+                        deallocate (ax(cur_i)%series(i)%bar_custom_labels)
+                    allocate (ax(cur_i)%series(i)%bar_custom_labels(nl))
+                    do j = 1, nl
+                        ax(cur_i)%series(i)%bar_custom_labels(j) = labels(j)
+                    end do
+                end if
                 return
             end if
         end do
@@ -8038,33 +8132,38 @@ contains
     end subroutine add_ref_line
 
     ! A run of horizontal lines, each from xmin to xmax in data coordinates.
-    subroutine hlines(y, xmin, xmax, color, linestyle, lw, label)
+    subroutine hlines(y, xmin, xmax, color, linestyle, lw, label, transform, clip_on)
         real(dp), intent(in) :: y(:), xmin, xmax
-        character(len=*), intent(in), optional :: color, linestyle, label
+        character(len=*), intent(in), optional :: color, linestyle, label, transform
         real(dp), intent(in), optional :: lw
+        logical, intent(in), optional :: clip_on
 
         ! Arguments checked as tools/gen_arg_checks.py tables them.
         call check_size_arg("hlines", "lw", lw)
 
-        call add_lines(SERIES_HLINES, y, xmin, xmax, color, linestyle, lw, label)
+        call add_lines(SERIES_HLINES, y, xmin, xmax, color, linestyle, lw, label, &
+                       transform, clip_on)
     end subroutine hlines
 
-    subroutine vlines(x, ymin, ymax, color, linestyle, lw, label)
+    subroutine vlines(x, ymin, ymax, color, linestyle, lw, label, transform, clip_on)
         real(dp), intent(in) :: x(:), ymin, ymax
-        character(len=*), intent(in), optional :: color, linestyle, label
+        character(len=*), intent(in), optional :: color, linestyle, label, transform
         real(dp), intent(in), optional :: lw
+        logical, intent(in), optional :: clip_on
 
         ! Arguments checked as tools/gen_arg_checks.py tables them.
         call check_size_arg("vlines", "lw", lw)
 
-        call add_lines(SERIES_VLINES, x, ymin, ymax, color, linestyle, lw, label)
+        call add_lines(SERIES_VLINES, x, ymin, ymax, color, linestyle, lw, label, &
+                       transform, clip_on)
     end subroutine vlines
 
-    subroutine add_lines(kd, v, lo, hi, color, linestyle, lw, label)
+    subroutine add_lines(kd, v, lo, hi, color, linestyle, lw, label, transform, clip_on)
         integer, intent(in) :: kd
         real(dp), intent(in) :: v(:), lo, hi
-        character(len=*), intent(in), optional :: color, linestyle, label
+        character(len=*), intent(in), optional :: color, linestyle, label, transform
         real(dp), intent(in), optional :: lw
+        logical, intent(in), optional :: clip_on
         integer :: is, n
 
         call ensure_fig()
@@ -8085,6 +8184,15 @@ contains
         end if
         if (present(linestyle)) ax(cur_i)%series(is)%linestyle = linestyle_from_str(linestyle)
         if (present(lw)) ax(cur_i)%series(is)%linewidth = lw
+        if (present(clip_on)) ax(cur_i)%series(is)%clip_on = clip_on
+        if (present(transform)) then
+            select case (lower(trim(transform)))
+            case ("axes");  ax(cur_i)%series(is)%xform = XFORM_AXES
+            case ("xaxis"); ax(cur_i)%series(is)%xform = XFORM_XAXIS
+            case ("yaxis"); ax(cur_i)%series(is)%xform = XFORM_YAXIS
+            case default;   ax(cur_i)%series(is)%xform = XFORM_DATA
+            end select
+        end if
     end subroutine add_lines
 
     ! A shaded band. The span runs the full width (height) of the axes unless
@@ -8178,13 +8286,14 @@ contains
     ! Text at a point in data coordinates.
     subroutine text(x, y, s, color, fontsize, ha, fontweight, fontstyle, &
                     va, rotation, bbox_facecolor, bbox_edgecolor, bbox_alpha, &
-                    bbox_pad, transform, boxstyle)
+                    bbox_pad, transform, boxstyle, clip_on)
         real(dp), intent(in) :: x, y
         character(len=*), intent(in) :: s
         character(len=*), intent(in), optional :: color, ha, fontweight, fontstyle
         character(len=*), intent(in), optional :: va, bbox_facecolor, bbox_edgecolor
         character(len=*), intent(in), optional :: transform, boxstyle
         real(dp), intent(in), optional :: fontsize, rotation, bbox_alpha, bbox_pad
+        logical, intent(in), optional :: clip_on
 
         ! Arguments checked as tools/gen_arg_checks.py tables them.
         call check_size_arg("text", "fontsize", fontsize)
@@ -8195,7 +8304,7 @@ contains
         call add_text(x, y, s, color, fontsize, ha, .false., 0.0_dp, 0.0_dp, &
                       fontweight, fontstyle, va, rotation, bbox_facecolor, &
                       bbox_edgecolor, bbox_alpha, bbox_pad, transform, &
-                      boxstyle=boxstyle)
+                      boxstyle=boxstyle, clip_on=clip_on)
     end subroutine text
 
     ! The same, but placed in figure coordinates, so that a note can sit
@@ -8340,7 +8449,7 @@ contains
                         fontweight, fontstyle, va, rotation, bbox_facecolor, &
                         bbox_edgecolor, bbox_alpha, bbox_pad, transform, &
                         arrowstyle, arrowcolor, arrowlw, shrink, &
-                        connectionstyle, boxstyle)
+                        connectionstyle, boxstyle, clip_on)
         real(dp), intent(in) :: x, y, xarr, yarr
         character(len=*), intent(in) :: s
         character(len=*), intent(in), optional :: color, ha, fontweight, fontstyle
@@ -8350,6 +8459,7 @@ contains
         real(dp), intent(in), optional :: fontsize, rotation, bbox_alpha, bbox_pad
         real(dp), intent(in), optional :: arrowlw, shrink
         logical, intent(in) :: arrow
+        logical, intent(in), optional :: clip_on
         integer :: it
         character(len=7) :: col
 
@@ -8378,7 +8488,11 @@ contains
         end if
         if (present(bbox_edgecolor)) then
             ax(cur_i)%texts(it)%has_box = .true.
-            ax(cur_i)%texts(it)%box_ec = resolve_color(bbox_edgecolor)
+            if (lower(trim(bbox_edgecolor)) == "none" .or. len_trim(bbox_edgecolor) == 0) then
+                ax(cur_i)%texts(it)%box_ec = ""
+            else
+                ax(cur_i)%texts(it)%box_ec = resolve_color(bbox_edgecolor)
+            end if
         end if
         if (present(bbox_alpha)) ax(cur_i)%texts(it)%box_alpha = bbox_alpha
         if (present(bbox_pad)) ax(cur_i)%texts(it)%box_pad = bbox_pad
@@ -8399,11 +8513,19 @@ contains
         if (present(arrowlw)) ax(cur_i)%texts(it)%arrow_lw = arrowlw
         if (present(shrink)) ax(cur_i)%texts(it)%arrow_shrink = shrink
         if (present(transform)) then
-            select case (transform)
-            case ("axes"); ax(cur_i)%texts(it)%in_axes = .true.
-            case ("figure"); ax(cur_i)%texts(it)%in_fig = .true.
+            select case (lower(trim(transform)))
+            case ("axes")
+                ax(cur_i)%texts(it)%in_axes = .true.
+                ax(cur_i)%texts(it)%xform = XFORM_AXES
+            case ("xaxis")
+                ax(cur_i)%texts(it)%xform = XFORM_XAXIS
+            case ("yaxis")
+                ax(cur_i)%texts(it)%xform = XFORM_YAXIS
+            case ("figure")
+                ax(cur_i)%texts(it)%in_fig = .true.
             end select
         end if
+        if (present(clip_on)) ax(cur_i)%texts(it)%clip_on = clip_on
     end subroutine add_text
 
     subroutine add_series(ia, x, y, fmt, label, lw, color, marker, linestyle, alpha)

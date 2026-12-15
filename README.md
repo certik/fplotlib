@@ -40,7 +40,8 @@ call suptitle("figure title")
 - Object-oriented `figure_t` and `axes_t` handles for explicit figure
   management and multiple simultaneous independent figures
 - `plot`, `scatter`, `bar`, `hist`, `fill_between`, `errorbar`
-- `bar` takes `yerr=`, `capsize=`, `align="edge"` and `tick_label=`;
+- `bar` takes `yerr=`, asymmetric `yerr_lo=`/`yerr_hi=`, `ecolor=`,
+  `elinewidth=`, `capsize=`, `align="edge"` and `tick_label=`;
   `errorbar` takes `ecolor=`, `elinewidth=`, `lw=` and `alpha=`
 - `plot(y)` with a single array numbers the points `0, 1, 2, ...` for x
 - Single-call convenience kwargs on `plot` (and `ax%plot`): `title=`, `xlabel=`,
@@ -63,9 +64,11 @@ call suptitle("figure title")
   through one with a `slope=`
 - `text` and `annotate` (`arrowstyle="->"` draws a leader with a head at the
   annotated point, with `arrowcolor=`, `arrowlw=` and `shrink=`), with
-  `rotation=`, `va=`, a `bbox_facecolor=` box behind them and lines broken
-  at `achar(10)`; `figtext` places on the canvas instead of in the axes, and
-  `transform="axes"` places in fractions of the axes box.
+  `rotation=`, `va=`, `clip_on=` (default `.false.`, matching matplotlib),
+  a `bbox_facecolor=` box behind them (rotated with the text when `rotation=`
+  is nonzero) and lines broken at `achar(10)`; `figtext` places on the canvas
+  instead of in the axes, and `transform="axes"` / `"xaxis"` / `"yaxis"` places
+  in axes fractions or blended data/axes coordinates.
   `connectionstyle="arc3,rad=0.3"` bows the leader out of the straight
   line, and `boxstyle="round,pad=0.5"` rounds the corners of the box
 - `textbox` places a rich MyST Markdown block (bold, italic, inline and
@@ -101,7 +104,8 @@ call suptitle("figure title")
   `autoscale(enable, axis=, tight=)`; `autoscale(.false.)` pins the limits
   where the data has put them so far, so nothing drawn later moves them
 - `set_xscale` / `set_yscale` with `"linear"`, `"log"` or `"symlog"`
-- `tick_params(axis=, direction=, length=, labelsize=, rotation=)` and `spines`
+- `tick_params(axis=, direction=, length=, labelsize=, rotation=, colors=, pad=)`,
+  `spines`, and `set_axisbelow`
 - `legend(loc=, fontsize=, ncol=, frameon=, title=, bbox_to_anchor=,
   labels=)`, placed where the data leaves most room when `loc` is left
   out, as matplotlib's `"best"` does; a label starting with `_` keeps
@@ -110,7 +114,7 @@ call suptitle("figure title")
   covering every panel,
   `xticks` / `yticks` with optional labels, `minorticks_on`,
   `xticks(vals, minor=.true.)` to place minor ticks by hand, and
-  `locator_params(axis=, nbins=, prune=)`
+  `locator_params(axis=, nbins=, prune=, steps="maxn")`
 - Formatters and locators: `tick_format(axis, "percent"/"comma"/"fixed")`,
   `tick_locator(axis, base=, nbins=)` and `ticklabel_format(style=,
   useoffset=, scilimits=)`. An axis whose labels would otherwise repeat
@@ -118,7 +122,7 @@ call suptitle("figure title")
   label at its end, as matplotlib's ScalarFormatter does
 - Font sizes: `fontsize=` on `title` / `xlabel` / `ylabel` / `suptitle`, and
   `set_fontsize(size=, title=, labels=, ticks=, legend=)` to set them globally
-- `title(loc="left"|"right")` and `xlabel`/`ylabel(labelpad=)`
+- `title(loc="left"|"right", pad=)` and `xlabel`/`ylabel(labelpad=)`
 - `savefig(dpi=, bbox_inches="tight", pad_inches=)` to crop to the drawing
 - Several live figures at once: `figure(num=)`, `gcf()`, `close(num=, all=)`
 - `subplots(m, n, axs, sharex=, sharey=)` hands back axes handles, so
@@ -134,7 +138,9 @@ call suptitle("figure title")
   keeps one margin for the whole grid where matplotlib works row by row
 - `twinx` and `twiny` for a second y or x axis on the same plot
 - Bars: `bar`/`barh` with `bottom=`/`left=` for stacks, `colors=` for a
-  color per bar, `edgecolor=`/`linewidth=`, and `bar_label(fmt=, padding=)`
+  color per bar, `edgecolor=`/`linewidth=`, and `bar_label(fmt=, padding=,
+  fontsize=, labels=, rotation=, color=, bbox_facecolor=, bbox_edgecolor=,
+  bbox_pad=)`
 - `add_axes` for an axes placed by hand, `inset_axes` for a small axes
   inside another, and `secondary_xaxis`/`secondary_yaxis` for a second
   scale along an edge
@@ -243,11 +249,12 @@ call suptitle("figure title")
 - `scatter(edgecolors=, linewidths=)` to outline the markers
 - `hist(bins=, bin_edges=, density=, cumulative=, histtype="step"/"stepfilled",
   weights=, stacked=, orientation="horizontal", log=, rwidth=)`
-- `axhspan`/`axvspan` shaded bands and `hlines`/`vlines` line runs
+- `axhspan`/`axvspan` shaded bands and `hlines`/`vlines` line runs (with
+  optional `transform="axes"|"xaxis"|"yaxis"` and `clip_on=`)
 - `style_use("ggplot")` and friends (`seaborn`, `fivethirtyeight`,
   `dark_background`, `grayscale`, `default`), or `rc(figsize=, dpi=,
   fontsize=, linewidth=, grid=, facecolor=, axes_facecolor=, grid_color=,
-  text_color=, color_cycle=)` for one setting at a time
+  text_color=, color_cycle=, parse_math=)` for one setting at a time
 - Colors as CSS4/X11 names, `tab:` names, `#rgb`, `#rrggbb`, `#rrggbbaa`,
   single letters, `C0`-`C9`, or a greyscale fraction such as `"0.5"`
 - SVG defaults aligned with matplotlib (6.4×4.8 in, tab10 colors, subplot margins)
