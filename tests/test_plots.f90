@@ -1785,6 +1785,51 @@ program test_plots
     call title("polar together")
     call save_all("polar_setters")
 
+    ! Styled grouped bars: asymmetric yerr, custom bar_label with bbox,
+    ! set_axisbelow, tick_params(colors=, pad=), title(pad=), MaxNLocator
+    ! steps, unclipped axes/xaxis text and hlines, and rc(parse_math=.false.).
+    call clf()
+    call rc(text_color="#102b42", parse_math=.false.)
+    call subplots_adjust(bottom=0.22_dp, top=0.82_dp)
+    call bar([0.0_dp, 1.0_dp, 2.0_dp], [18.5_dp, 46.1_dp, 32.4_dp], &
+             width=0.55_dp, color="#2263b6", &
+             yerr_lo=[1.2_dp, 3.0_dp, 1.5_dp], yerr_hi=[0.8_dp, 2.5_dp, 1.0_dp], &
+             ecolor="#102b42", capsize=3.0_dp, elinewidth=1.1_dp)
+    call bar_label(labels=[character(len=8) :: "18.5", "46.1", "32.4"], &
+                   padding=4.0_dp, fontsize=10.0_dp, color="#102b42", &
+                   bbox_facecolor="white", bbox_edgecolor="none", bbox_pad=0.08_dp)
+    call spines(left=.false., right=.false., bottom=.false., top=.false.)
+    call tick_params(length=0.0_dp, pad=7.0_dp, colors="#405c72", labelsize=10.0_dp)
+    call set_axisbelow(.true.)
+    call locator_params(axis="y", nbins=5, steps="maxn")
+    call grid(.true., axis="y", color="#dbe5ed", lw=0.8_dp)
+    call xlim(-0.6_dp, 2.6_dp)
+    call ylim(0.0_dp, 56.0_dp)
+    call xticks([0.0_dp, 1.0_dp, 2.0_dp], [character(len=8) :: "A", "B", "C"])
+    call title("Styled bars ($literal$)", loc="left", fontsize=14.0_dp, &
+               fontweight="bold", pad=26.0_dp)
+    call text(0.0_dp, 1.04_dp, "Unclipped subtitle", transform="axes", &
+              fontsize=10.0_dp, color="#405c72")
+    call hlines([-0.14_dp], -0.4_dp, 2.4_dp, color="#dbe5ed", lw=1.2_dp, &
+                transform="xaxis", clip_on=.false.)
+    call text(1.0_dp, -0.22_dp, "Group label", fontweight="bold", &
+              fontsize=10.0_dp, transform="xaxis", ha="center")
+    call save_all("bar_styled")
+    call style_use("default")
+
+    ! errorbar with fmt="none" (must not draw circle markers) and rotated bbox.
+    call clf()
+    call errorbar([1.0_dp, 2.0_dp, 3.0_dp], [2.0_dp, 3.5_dp, 2.8_dp], &
+                  yerr_lo=[0.3_dp, 0.5_dp, 0.4_dp], yerr_hi=[0.6_dp, 0.2_dp, 0.5_dp], &
+                  fmt="none", ecolor="#102b42", capsize=4.0_dp, elinewidth=1.2_dp)
+    call xlim(0.0_dp, 4.0_dp)
+    call ylim(0.0_dp, 5.0_dp)
+    call text(2.0_dp, 1.2_dp, "rotated box", ha="center", va="center", &
+              rotation=90.0_dp, fontsize=10.0_dp, &
+              bbox_facecolor="#eef4f8", bbox_edgecolor="#102b42", bbox_pad=0.2_dp)
+    call title("errorbar fmt=none & rotated bbox")
+    call save_all("errorbar_none_rotbox")
+
     ! A document: Markdown set by TeX's rules over three pages, written in
     ! every format.
     call document_case()
