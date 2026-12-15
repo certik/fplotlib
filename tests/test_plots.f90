@@ -1832,6 +1832,20 @@ program test_plots
     call title("errorbar fmt=none & rotated bbox")
     call save_all("errorbar_none_rotbox")
 
+    ! Embedded monospace face (JetBrains Mono) via fontfamily="monospace".
+    call clf()
+    call xlim(0.0_dp, 1.0_dp)
+    call ylim(0.0_dp, 1.0_dp)
+    call text(0.08_dp, 0.78_dp, "Sans-serif: --fast --no-fast-math", fontsize=11.0_dp)
+    call text(0.08_dp, 0.56_dp, "Monospace:  --fast --no-fast-math", fontsize=11.0_dp, &
+              fontfamily="monospace")
+    call text(0.08_dp, 0.34_dp, "0O1lI []{} -> == /= -mtune=generic -O3", fontsize=10.0_dp, &
+              fontfamily="monospace", bbox_facecolor="#f3f7fa", bbox_edgecolor="#405c72")
+    call figtext(0.5_dp, 0.04_dp, "figtext monospace: v1.1.0", ha="center", &
+                 fontsize=9.5_dp, fontfamily="monospace")
+    call title("monospace fontfamily")
+    call save_all("monospace")
+
     ! A document: Markdown set by TeX's rules over three pages, written in
     ! every format.
     call document_case()

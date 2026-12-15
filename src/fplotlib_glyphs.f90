@@ -109,7 +109,7 @@ module fplotlib_glyphs
 
     public :: NFACE, NGLYPH, glyph_count, glyph_generation
     public :: glyphs_load_face, glyphs_reset_fonts
-    public :: FACE_REGULAR, FACE_BOLD, FACE_ITALIC, FACE_MATH
+    public :: FACE_REGULAR, FACE_BOLD, FACE_ITALIC, FACE_MATH, FACE_MONO
     public :: math_const, math_percent, math_min_connector_overlap, &
               glyph_italic, glyph_top_accent, &
               glyph_math_kern, glyph_extended, glyph_variants, glyph_assembly, &
@@ -123,6 +123,7 @@ module fplotlib_glyphs
     integer, parameter :: FACE_ITALIC = 3
     ! Lete Sans Math, the face with the MATH table.
     integer, parameter :: FACE_MATH = 4
+    integer, parameter :: FACE_MONO = 5
 
     ! The range coder's adaptation rate, and the contexts it codes with,
     ! as tools/gen_glyphs.py numbers them.

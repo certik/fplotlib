@@ -76,6 +76,10 @@ LATO_URL = ("https://raw.githubusercontent.com/google/fonts/"
             "15e8fc68b03a0214ace8b52ca0153e1b597345ec/ofl/lato/")
 LETE_URL = ("https://raw.githubusercontent.com/abccsss/LeteSansMath/"
             "5672e4573903c5658fb74d96b4282bfb4ed2404f/")
+JETBRAINS_URL = ("https://raw.githubusercontent.com/JetBrains/JetBrainsMono/"
+                 "19371302b95d218af43299bce79ddbddd0bc364d/fonts/ttf/")
+JETBRAINS_LIC_URL = ("https://raw.githubusercontent.com/JetBrains/JetBrainsMono/"
+                     "19371302b95d218af43299bce79ddbddd0bc364d/")
 
 # The pinned files: where each comes from and the hash it must have.
 SOURCES = {
@@ -86,6 +90,7 @@ SOURCES = {
     "OFL.txt": (LATO_URL, "74ba064d03f1f1c4a952da936c3eb71866c34404916734de3cae73b34357e59e"),
     "LeteSansMath.otf": (LETE_URL, "8e6f7468e12c19668943e71353f8ae0769682547146f11f3471da6f5f9db68b6"),
     "LICENSE.txt": (LETE_URL, "9fe21cbbea717de5a24d757c1564e1f2fde6d8d8cbd975a4f327886b68ed5895"),
+    "JetBrainsMono-Regular.ttf": (JETBRAINS_URL, "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"),
 }
 
 # The faces, in the order the library numbers them: regular, bold, italic.
@@ -97,8 +102,9 @@ TEXT_FACES = [
     ("Lato-Bold.ttf", 0),
     ("Lato-Italic.ttf", 0),
 ]
-# The math face comes after them.
+# The math face comes after them, followed by the monospace face.
 MATH_FACE = "LeteSansMath.otf"
+MONO_FACE = "JetBrainsMono-Regular.ttf"
 
 # Kerning is stored in steps of KERN_STEP font units (2.5 units, 0.00125
 # em, at most off). Bold kerns exactly the pairs Regular does, by a median
@@ -151,6 +157,14 @@ TEXT_REPERTOIRE = (
 # U+2103 (degree Celsius) is two glyphs and is spelled out by the text
 # layout instead; U+20BD (ruble) is left out.
 TEXT_FALLBACK = {0x2011: 0x2D, 0x2206: 0x394}
+
+# The monospace repertoire: printable ASCII plus the symbols commonly used
+# in code, CLI flags, and plot annotations. Kept compact on purpose.
+MONO_REPERTOIRE = (
+    _r(0x20, 0x7E)
+    | {0xA0, 0xB0, 0xB1, 0xB7, 0xD7, 0xF7}
+    | {0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x2212}
+)
 
 # The math repertoire, set in Lete Sans Math: the math alphabets (italic,
 # upright, bold, double-struck, script, sans-serif), the operators,
@@ -508,6 +522,58 @@ def load_text_face(path, pred):
         face.add(g)
 
     face.kern = pair_kerning(font, [g.name for g in face.glyphs if g.name in order])
+    head = font["head"]
+    os2 = font["OS/2"]
+    face.em = head.unitsPerEm
+    face.asc = font["hhea"].ascent
+    face.desc = font["hhea"].descent
+    face.xh = os2.sxHeight
+    face.cap = os2.sCapHeight
+    return face, font, glyphset
+
+
+def load_mono_face(path):
+    """JetBrains Mono Regular: compact ASCII + symbols repertoire, no kerning."""
+    font = TTFont(path)
+    cmap = font.getBestCmap()
+    glyf = font["glyf"]
+    hmtx = font["hmtx"]
+    glyphset = font.getGlyphSet()
+    face = Face(path.stem)
+
+    for cp in sorted(MONO_REPERTOIRE):
+        if cp not in cmap:
+            raise SystemExit(f"{path.name} has no glyph for U+{cp:04X}")
+        face.cmap[cp] = cmap[cp]
+
+    order = []
+    for cp in sorted(face.cmap):
+        if face.cmap[cp] not in order:
+            order.append(face.cmap[cp])
+    extra = []
+    for name in order:
+        g = glyf[name]
+        if g.isComposite():
+            for c in g.components:
+                if c.glyphName not in order and c.glyphName not in extra:
+                    extra.append(c.glyphName)
+    for name in order + sorted(extra, key=font.getGlyphID):
+        g = Glyph(name)
+        g.adv = hmtx[name][0]
+        tt = glyf[name]
+        if tt.isComposite():
+            g.comps = []
+            for c in tt.components:
+                if hasattr(c, "transform") or not hasattr(c, "x"):
+                    raise SystemExit(f"{name}: a component that is not a plain offset")
+                if glyf[c.glyphName].isComposite():
+                    raise SystemExit(f"{name}: a component that is itself composite")
+                g.comps.append((c.glyphName, int(c.x), int(c.y), None))
+        else:
+            g.contours = quad_contours(glyf, name)
+        g.bbox, g.ink = ink_box(glyphset, name)
+        face.add(g)
+
     head = font["head"]
     os2 = font["OS/2"]
     face.em = head.unitsPerEm
@@ -1017,7 +1083,7 @@ def refit_contours(glyphset, name, grid):
 
 def refit_text_faces(faces, glyphsets):
     """Lato's outlines as Lete's or refitted with cubics; see LATO_OSCALE."""
-    mi = len(faces) - 1
+    mi = len(TEXT_FACES)
     mf = faces[mi]
     aliased = refitted = 0
     for fi, (face, gs) in enumerate(zip(faces[:mi], glyphsets[:mi])):
@@ -1060,6 +1126,26 @@ def refit_text_faces(faces, glyphsets):
             g.contours = new
             refitted += 1
     print(f"Lato: {aliased} glyphs drawn as Lete's, {refitted} refitted with cubics")
+
+
+def refit_mono_face(face, gs):
+    """Refit JetBrains Mono's quadratic contours to compact cubics at 1000 UPM."""
+    face.cubic = True
+    face.oscale = 1
+    refitted = 0
+    for g in face.glyphs:
+        if g.comps is not None or not g.contours:
+            continue
+        want = pen_path(gs, g.name)
+        new = refit_contours(gs, g.name, 1)
+        if new is None:
+            raise SystemExit(f"{face.tag} {g.name}: qu2cu left a quadratic")
+        d = deviation(contours_to_path(new, True), want)
+        if d > REFIT_TOL:
+            raise SystemExit(f"{face.tag} {g.name}: refitted {d:.2f} units off")
+        g.contours = new
+        refitted += 1
+    print(f"JetBrains Mono: {refitted} glyphs refitted with cubics")
 
 
 # --- the bit stream ---------------------------------------------------
@@ -1994,6 +2080,7 @@ def main() -> None:
     loaded = [load_text_face(font_file(f, args.fonts), pred) + (f,)
               for f, pred in TEXT_FACES]
     loaded.append(load_math_face(font_file(MATH_FACE, args.fonts)) + (MATH_FACE,))
+    loaded.append(load_mono_face(font_file(MONO_FACE, args.fonts)) + (MONO_FACE,))
     for face, font, glyphset, fname in loaded:
         # The stored outline has to draw what the font's own pen draws.
         for g in face.glyphs:
@@ -2004,8 +2091,9 @@ def main() -> None:
         faces.append(face)
     font_file("OFL.txt", args.fonts)
     font_file("LICENSE.txt", args.fonts)
-    mface = faces[-1]
+    mface = faces[len(TEXT_FACES)]
     refit_text_faces(faces, [gs for _, _, gs, _ in loaded])
+    refit_mono_face(faces[-1], loaded[-1][2])
     mface.resid = True
     plan_residuals(mface)
     for fi, src in KERN_SHARED.items():
@@ -2073,17 +2161,20 @@ def main() -> None:
         "! fplotlib_glyphs_data -- glyph outlines, metrics and kerning, generated",
         "! by tools/gen_glyphs.py. Do not edit.",
         "!",
-        "! The glyph data in this file is derived from two fonts:",
+        "! The glyph data in this file is derived from three fonts:",
         "!",
         "!   * Lato 2.015, copyright (c) 2010-2014 by tyPoland Lukasz Dziedzic",
         "!     (team@latofonts.com) with Reserved Font Name \"Lato\"; licence",
         "!     in LICENSE_LATO;",
         "!   * Lete Sans Math 0.63, copyright (c) Chenjing Bu and Daniel Flipo,",
         "!     built on Fira Math (copyright (c) Xiangdong Zeng) and Lato, and",
-        "!     inheriting Lato's Reserved Font Name; licence in LICENSE_LETE.",
+        "!     inheriting Lato's Reserved Font Name; licence in LICENSE_LETE;",
+        "!   * JetBrains Mono, copyright (c) 2020 The JetBrains Mono Project",
+        "!     Authors, with Reserved Font Name \"JetBrains Mono\"; licence",
+        "!     in LICENSE_JETBRAINS_MONO.",
         "!",
-        "! Both are licensed under the SIL Open Font License, Version 1.1. The",
-        "! rest of fplotlib is MIT; this file is OFL-1.1.",
+        "! All three are licensed under the SIL Open Font License, Version 1.1.",
+        "! The rest of fplotlib is MIT; this file is OFL-1.1.",
         "!",
         "! One base85 string holds every face: glyph outlines, advance widths",
         "! and ink boxes in integer font units, each face's cmap and its pair",

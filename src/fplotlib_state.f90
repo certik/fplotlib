@@ -297,6 +297,7 @@ module fplotlib_state
         character(len=8) :: va = ""
         real(dp) :: rot = 0.0_dp
         integer :: weight = WEIGHT_NORMAL, slant = SLANT_ROMAN
+        integer :: family = FAMILY_SANS
         ! An optional box behind the text.
         logical :: has_box = .false.
         character(len=7) :: box_fc = "#ffffff", box_ec = ""

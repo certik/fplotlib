@@ -111,6 +111,7 @@ module fplotlib_render
     public :: ANCHOR_START, ANCHOR_MIDDLE, ANCHOR_END
     public :: BASE_ALPHABETIC, BASE_MIDDLE, BASE_TOP, BASE_BOTTOM
     public :: WEIGHT_NORMAL, WEIGHT_BOLD, SLANT_ROMAN, SLANT_ITALIC
+    public :: FAMILY_SANS, FAMILY_MONO
     public :: MAX_DASH, MAX_COORD, MAX_PEN_PER_DASH
     public :: frame_decimals, renderer_set_max_gid
 
@@ -137,6 +138,7 @@ module fplotlib_render
     ! IDs in a finished run, not by an unsupported family preference.
     integer, parameter :: WEIGHT_NORMAL = 0, WEIGHT_BOLD = 1
     integer, parameter :: SLANT_ROMAN = 0, SLANT_ITALIC = 1
+    integer, parameter :: FAMILY_SANS = 0, FAMILY_MONO = 1
 
     integer, parameter :: MAX_DASH = 8
 
@@ -190,6 +192,7 @@ module fplotlib_render
         real(dp) :: size = 10.0_dp
         integer :: weight = WEIGHT_NORMAL
         integer :: slant = SLANT_ROMAN
+        integer :: family = FAMILY_SANS
     end type font_t
 
     ! Text, laid out. Glyph i is gid(i) of fplotlib_glyphs at font size

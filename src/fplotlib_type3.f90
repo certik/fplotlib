@@ -23,7 +23,7 @@ module fplotlib_type3
     use fplotlib_svg, only: svg_builder, builder_init, builder_append, &
                             builder_get, fmt_num
     use fplotlib_glyphs, only: glyph_count, NFACE, glyph_face, glyph_adv, glyph_bbox, &
-                               glyph_outline, glyph_char, FACE_MATH
+                               glyph_outline, glyph_char, FACE_MATH, FACE_MONO
     implicit none
     private
 
@@ -114,6 +114,7 @@ contains
         case (2); name = "FplotlibSans-Bold"
         case (3); name = "FplotlibSans-Italic"
         case (FACE_MATH); name = "FplotlibMath"
+        case (FACE_MONO); name = "FplotlibMono-Regular"
         case default; name = "FplotlibSans-Regular"
         end select
         k = 0

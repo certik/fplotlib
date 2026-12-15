@@ -22,7 +22,7 @@ module fplotlib
     use fplotlib_artist, axes_state_t_a => axes_t, fig_state_t_a => figure_t
     use fplotlib_draw, axes_state_t_d => axes_t, fig_state_t_d => figure_t
     use fplotlib_glyphs, only: glyphs_load_face, glyphs_reset_fonts, &
-                               FACE_REGULAR, FACE_BOLD, FACE_ITALIC, FACE_MATH
+                               FACE_REGULAR, FACE_BOLD, FACE_ITALIC, FACE_MATH, FACE_MONO
     use fplotlib_status, only: status_t, contract_error, set_status, STATUS_OK, ERROR_IO, ERROR_SIZE, MESSAGE_LEN
     use fplotlib_io, only: file_ext, write_bytes, read_bytes, dir_name
     use, intrinsic :: iso_fortran_env, only: error_unit
@@ -618,13 +618,14 @@ contains
 
     ! Load an external TrueType (.ttf) or OpenType (.otf) font file at run time.
     ! face defaults to "regular" and accepts "regular" ("normal"), "bold",
-    ! "italic", "math", "text" (regular+bold+italic), or "all" (all four faces).
+    ! "italic", "math", "monospace" ("mono"), "text" (regular+bold+italic),
+    ! or "all" (all five faces).
     subroutine load_font(path, face, status)
         character(len=*), intent(in) :: path
         character(len=*), intent(in), optional :: face
         type(status_t), intent(out), optional :: status
         character(len=:), allocatable :: fkey
-        integer :: targets(4), nt
+        integer :: targets(5), nt
         type(status_t) :: local
 
         if (present(face)) then
@@ -646,15 +647,18 @@ contains
         case ("math")
             nt = 1
             targets(1) = FACE_MATH
+        case ("monospace", "mono")
+            nt = 1
+            targets(1) = FACE_MONO
         case ("text")
             nt = 3
             targets(1:3) = [FACE_REGULAR, FACE_BOLD, FACE_ITALIC]
         case ("all")
-            nt = 4
-            targets(1:4) = [FACE_REGULAR, FACE_BOLD, FACE_ITALIC, FACE_MATH]
+            nt = 5
+            targets(1:5) = [FACE_REGULAR, FACE_BOLD, FACE_ITALIC, FACE_MATH, FACE_MONO]
         case default
             call contract_error("load_font: unknown face '"//trim(fkey)// &
-                                "' (expected regular, bold, italic, math, text, or all)")
+                                "' (expected regular, bold, italic, math, monospace, text, or all)")
             return
         end select
 
@@ -2781,13 +2785,13 @@ contains
 
     subroutine ax_text(self, x, y, s, color, fontsize, ha, fontweight, &
                        fontstyle, va, rotation, bbox_facecolor, bbox_edgecolor, &
-                       bbox_alpha, bbox_pad, transform, boxstyle, clip_on)
+                       bbox_alpha, bbox_pad, transform, boxstyle, clip_on, fontfamily)
         class(axes), intent(in) :: self
         real(dp), intent(in) :: x, y
         character(len=*), intent(in) :: s
         character(len=*), intent(in), optional :: color, ha, fontweight, fontstyle
         character(len=*), intent(in), optional :: va, bbox_facecolor, bbox_edgecolor
-        character(len=*), intent(in), optional :: transform, boxstyle
+        character(len=*), intent(in), optional :: transform, boxstyle, fontfamily
         real(dp), intent(in), optional :: fontsize, rotation, bbox_alpha, bbox_pad
         logical, intent(in), optional :: clip_on
 
@@ -2800,7 +2804,7 @@ contains
         call ax_sca(self)
         call text(x, y, s, color, fontsize, ha, fontweight, fontstyle, &
                   va, rotation, bbox_facecolor, bbox_edgecolor, bbox_alpha, &
-                  bbox_pad, transform, boxstyle, clip_on)
+                  bbox_pad, transform, boxstyle, clip_on, fontfamily)
     end subroutine ax_text
 
     subroutine ax_textbox(self, x, y, text, width, coords, ha, va, fontsize, &
@@ -3165,6 +3169,14 @@ contains
         slant_from_str = SLANT_ROMAN
         if (s == "italic" .or. s == "oblique") slant_from_str = SLANT_ITALIC
     end function slant_from_str
+
+    pure integer function family_from_str(s)
+        character(len=*), intent(in) :: s
+        character(len=16) :: low
+        family_from_str = FAMILY_SANS
+        low = lower(trim(s))
+        if (low == "monospace" .or. low == "mono") family_from_str = FAMILY_MONO
+    end function family_from_str
 
     ! One place to set text sizes. size= sets everything at once, which is the
     ! common request; the individual arguments override it. Applies to the
@@ -8286,12 +8298,12 @@ contains
     ! Text at a point in data coordinates.
     subroutine text(x, y, s, color, fontsize, ha, fontweight, fontstyle, &
                     va, rotation, bbox_facecolor, bbox_edgecolor, bbox_alpha, &
-                    bbox_pad, transform, boxstyle, clip_on)
+                    bbox_pad, transform, boxstyle, clip_on, fontfamily)
         real(dp), intent(in) :: x, y
         character(len=*), intent(in) :: s
         character(len=*), intent(in), optional :: color, ha, fontweight, fontstyle
         character(len=*), intent(in), optional :: va, bbox_facecolor, bbox_edgecolor
-        character(len=*), intent(in), optional :: transform, boxstyle
+        character(len=*), intent(in), optional :: transform, boxstyle, fontfamily
         real(dp), intent(in), optional :: fontsize, rotation, bbox_alpha, bbox_pad
         logical, intent(in), optional :: clip_on
 
@@ -8304,17 +8316,17 @@ contains
         call add_text(x, y, s, color, fontsize, ha, .false., 0.0_dp, 0.0_dp, &
                       fontweight, fontstyle, va, rotation, bbox_facecolor, &
                       bbox_edgecolor, bbox_alpha, bbox_pad, transform, &
-                      boxstyle=boxstyle, clip_on=clip_on)
+                      boxstyle=boxstyle, clip_on=clip_on, fontfamily=fontfamily)
     end subroutine text
 
     ! The same, but placed in figure coordinates, so that a note can sit
     ! anywhere on the canvas rather than inside one axes.
     subroutine figtext(x, y, s, color, fontsize, ha, fontweight, fontstyle, &
-                       va, rotation)
+                       va, rotation, fontfamily)
         real(dp), intent(in) :: x, y
         character(len=*), intent(in) :: s
         character(len=*), intent(in), optional :: color, ha, fontweight, fontstyle
-        character(len=*), intent(in), optional :: va
+        character(len=*), intent(in), optional :: va, fontfamily
         real(dp), intent(in), optional :: fontsize, rotation
         integer :: it
 
@@ -8323,7 +8335,7 @@ contains
         call check_finite_arg("figtext", "rotation", rotation)
 
         call add_text(x, y, s, color, fontsize, ha, .false., 0.0_dp, 0.0_dp, &
-                      fontweight, fontstyle, va, rotation)
+                      fontweight, fontstyle, va, rotation, fontfamily=fontfamily)
         it = ax(cur_i)%n_texts
         ax(cur_i)%texts(it)%in_fig = .true.
     end subroutine figtext
@@ -8449,13 +8461,13 @@ contains
                         fontweight, fontstyle, va, rotation, bbox_facecolor, &
                         bbox_edgecolor, bbox_alpha, bbox_pad, transform, &
                         arrowstyle, arrowcolor, arrowlw, shrink, &
-                        connectionstyle, boxstyle, clip_on)
+                        connectionstyle, boxstyle, clip_on, fontfamily)
         real(dp), intent(in) :: x, y, xarr, yarr
         character(len=*), intent(in) :: s
         character(len=*), intent(in), optional :: color, ha, fontweight, fontstyle
         character(len=*), intent(in), optional :: va, bbox_facecolor, bbox_edgecolor
         character(len=*), intent(in), optional :: transform, arrowstyle, arrowcolor
-        character(len=*), intent(in), optional :: connectionstyle, boxstyle
+        character(len=*), intent(in), optional :: connectionstyle, boxstyle, fontfamily
         real(dp), intent(in), optional :: fontsize, rotation, bbox_alpha, bbox_pad
         real(dp), intent(in), optional :: arrowlw, shrink
         logical, intent(in) :: arrow
@@ -8473,6 +8485,8 @@ contains
             ax(cur_i)%texts(it)%weight = weight_from_str(fontweight)
         if (present(fontstyle)) &
             ax(cur_i)%texts(it)%slant = slant_from_str(fontstyle)
+        if (present(fontfamily)) &
+            ax(cur_i)%texts(it)%family = family_from_str(fontfamily)
         ax(cur_i)%texts(it)%xtail = xarr
         ax(cur_i)%texts(it)%ytail = yarr
         ax(cur_i)%texts(it)%fontsize = 10.0_dp

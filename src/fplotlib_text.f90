@@ -21,10 +21,10 @@ module fplotlib_text
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use fplotlib_status, only: contract_error
     use fplotlib_style, only: dp, utf8_next
-    use fplotlib_render, only: glyphrun_t, WEIGHT_BOLD, SLANT_ITALIC
+    use fplotlib_render, only: glyphrun_t, WEIGHT_BOLD, SLANT_ITALIC, FAMILY_MONO
     use fplotlib_glyphs, only: glyph_cmap, glyph_adv, glyph_kern, &
                                glyph_recompose, FACE_REGULAR, FACE_BOLD, &
-                               FACE_ITALIC, glyph_count, NFACE, glyph_face
+                               FACE_ITALIC, FACE_MONO, glyph_count, NFACE, glyph_face
     implicit none
     private
 
@@ -33,10 +33,17 @@ module fplotlib_text
 
 contains
 
-    ! The face a weight and a slant ask for.
-    pure elemental integer function text_face(weight, slant) result(face)
+    ! The face a weight, slant and family ask for.
+    pure elemental integer function text_face(weight, slant, family) result(face)
         integer, intent(in) :: weight, slant
+        integer, intent(in), optional :: family
         logical :: b, i
+        if (present(family)) then
+            if (family == FAMILY_MONO) then
+                face = FACE_MONO
+                return
+            end if
+        end if
         b = weight == WEIGHT_BOLD
         i = slant == SLANT_ITALIC
         ! There is no bold italic face; bold is the closer of the two.

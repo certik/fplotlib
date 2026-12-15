@@ -1084,12 +1084,12 @@ contains
     ! (left/center/right) or an SVG anchor (start/middle/end). rot is a
     ! matplotlib rotation, counterclockwise in degrees.
     subroutine append_text(b, x, y, s, anchor, fontsize, color, rot, weight, &
-                           slant, baseline)
+                           slant, baseline, family)
         class(renderer_t), intent(inout) :: b
         real(dp), intent(in) :: x, y, fontsize
         character(len=*), intent(in) :: s, anchor, color
         real(dp), intent(in), optional :: rot
-        integer, intent(in), optional :: weight, slant, baseline
+        integer, intent(in), optional :: weight, slant, baseline, family
         type(font_t) :: f
         type(glyphrun_t) :: run
         integer :: an, bl
@@ -1103,6 +1103,7 @@ contains
         f%size = fontsize
         if (present(weight)) f%weight = weight
         if (present(slant)) f%slant = slant
+        if (present(family)) f%family = family
         bl = BASE_ALPHABETIC
         if (present(baseline)) bl = baseline
         ang = 0.0_dp
@@ -1115,7 +1116,7 @@ contains
         if (rc_parse_math .and. math_is(s)) then
             call append_math(b, x, y, s, f, brush(color), an, bl, ang)
         else
-            call text_layout(s, f%size, text_face(f%weight, f%slant), 0.0_dp, &
+            call text_layout(s, f%size, text_face(f%weight, f%slant, f%family), 0.0_dp, &
                              0.0_dp, run, w)
             call align_run(run, w, f, an, bl)
             call put_glyphs(b, x, y, run, brush(color), ang)
@@ -1144,20 +1145,22 @@ contains
     end function text_mid
 
     ! Width of a label in points, mathtext or not, as append_text sets it.
-    function str_width(s, size, weight, slant) result(w)
+    function str_width(s, size, weight, slant, family) result(w)
         character(len=*), intent(in) :: s
         real(dp), intent(in) :: size
-        integer, intent(in), optional :: weight, slant
+        integer, intent(in), optional :: weight, slant, family
         real(dp) :: w
-        integer :: wt, sl
+        integer :: wt, sl, fm
         wt = WEIGHT_NORMAL
         sl = SLANT_ROMAN
+        fm = FAMILY_SANS
         if (present(weight)) wt = weight
         if (present(slant)) sl = slant
+        if (present(family)) fm = family
         if (rc_parse_math .and. math_is(s)) then
-            w = math_width(s, size, text_face(wt, sl))
+            w = math_width(s, size, text_face(wt, sl, fm))
         else
-            w = text_width(s, size, text_face(wt, sl))
+            w = text_width(s, size, text_face(wt, sl, fm))
         end if
     end function str_width
 
@@ -1379,7 +1382,7 @@ contains
             do k = 1, nl
                 call line_bounds(t%s, k, i0, i1)
                 if (i1 >= i0) wmax = max(wmax, str_width(t%s(i0:i1), t%fontsize, &
-                                                         t%weight, t%slant))
+                                                         t%weight, t%slant, t%family))
             end do
             pad = t%box_pad*t%fontsize
             asc = text_ascent(t%fontsize)
@@ -1433,7 +1436,7 @@ contains
             if (i1 < i0) cycle
             call append_text(b, px, py + dy + (k - 1)*lh, t%s(i0:i1), &
                              trim(t%ha), t%fontsize, trim(t%color), rot=t%rot, &
-                             weight=t%weight, slant=t%slant, baseline=base)
+                             weight=t%weight, slant=t%slant, baseline=base, family=t%family)
         end do
     end subroutine append_annotation
 
