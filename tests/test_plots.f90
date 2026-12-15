@@ -166,6 +166,7 @@ program test_plots
     use test_typeset, only: para_ref_check
     use test_markdown, only: markdown_check
     use test_cmap, only: cmap_check
+    use test_legend, only: legend_check
     implicit none
     integer :: fig1, nmath, ndelim, nface, nedge, nmissing, ncontract, npara
     integer :: nglyph
@@ -174,6 +175,7 @@ program test_plots
     integer :: nhyph
     integer :: nmd
     integer :: ncmap
+    integer :: nlegend
     character(len=16) :: carg
     type(axes), allocatable :: axs(:, :)
     type(axes) :: a1, a2, a3
@@ -1864,6 +1866,8 @@ program test_plots
     call markdown_check(nmd)
     ! Fabio Crameri Scientific Colour Maps; see test_cmap.f90.
     call cmap_check(ncmap)
+    ! A legend's text over its frame; see test_legend.f90.
+    call legend_check(nlegend)
 
     ! Every PNG and GIF frame against its stored fingerprint; see
     ! test_fingerprint.f90. Stops with a failure if any picture changed.
@@ -1881,6 +1885,7 @@ program test_plots
     if (nhyph > 0) error stop "hyphenation failed"
     if (nmd > 0) error stop "markdown documents failed"
     if (ncmap > 0) error stop "colormap checks failed"
+    if (nlegend > 0) error stop "legend text hidden by its frame"
 
 contains
 

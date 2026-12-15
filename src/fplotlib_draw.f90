@@ -5177,18 +5177,19 @@ contains
                     call legend_origin(leg_loc, ax_l, ax_r, ax_t, ax_b, &
                                        leg_w, leg_h, leg_x, leg_y)
                 end if
-                if (len_trim(a%legend_title) > 0) then
-                    call append_text(b, leg_x + 0.5_dp * leg_w, &
-                                     leg_y + 4.0_dp + 0.5_dp * row_h + 3.5_dp, &
-                                     trim(a%legend_title), "center", &
-                                     a%legend_size, rc_text_color)
-                end if
                 if (a%legend_frame) then
                     pnt = brush(rc_legend_face)
                     pnt%stroked = .true.
                     pnt%stroke_rgb = hex_rgb(rc_legend_edge)
                     pnt%line_width = 0.8_dp
                     call put_rect(b, leg_x, leg_y, leg_w, leg_h, pnt, 2.0_dp)
+                end if
+                ! The title goes over the frame's face, which would hide it.
+                if (len_trim(a%legend_title) > 0) then
+                    call append_text(b, leg_x + 0.5_dp * leg_w, &
+                                     leg_y + 4.0_dp + 0.5_dp * row_h + 3.5_dp, &
+                                     trim(a%legend_title), "center", &
+                                     a%legend_size, rc_text_color)
                 end if
                 leg_x0 = leg_x
                 k = 0
